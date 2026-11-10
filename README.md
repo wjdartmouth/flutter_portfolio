@@ -1,0 +1,156 @@
+# Flutter Portfolio
+
+**Author:** Jian Wang
+**Goal:** Mid-level mobile developer roles in Japan (applications from ~May 2027)
+**Readiness target:** Interview-ready by **15 February 2027**, with a polish buffer to 28 February
+**Repo:** [wjdartmouth/flutter_portfolio](https://github.com/wjdartmouth/flutter_portfolio) (private until closer to applications)
+**License:** MIT
+
+Five production-shaped Flutter apps, each built for iOS and Android from one codebase. This is a deliberate portfolio for hiring conversations: a consistent architecture, real persistence or networking where the app needs it, explicit loading / empty / error states, tests, and decisions you can defend in an interview.
+
+A sibling native portfolio lives at [wjdartmouth/mobile-dev-portfolio](https://github.com/wjdartmouth/mobile-dev-portfolio). These five apps are not ports of that set. They are chosen to show Flutter-specific strengths.
+
+---
+
+## 採用担当向けサマリー（日本語）
+
+| 項目 | 内容 |
+|------|------|
+| **目的** | 日本のミドルレベル向けモバイルエンジニア職（目安: 2027年5月頃から応募） |
+| **準備完了目標** | **2027年2月15日**までに面接で語れる完成度（同月末まで磨きの余裕） |
+| **構成** | Flutter アプリ **5本**（各アプリを iOS / Android で起動） |
+| **技術** | Flutter 3 / Dart 3 · Material 3 · Riverpod · `go_router` · Drift / Dio などアプリごとの追加ライブラリ |
+| **方針** | デモ止まりではなく、永続化・ネットワーキング・通知・アクセシビリティ・テスト／CI まで段階的に厚くする |
+| **ロードマップ** | 詳細は [ROADMAP.md](ROADMAP.md)（2026年11月 → 2027年2月） |
+
+このリポジトリは 2026年11月10日に計画とフォルダ構成で初期化しています。各アプリの実装はロードマップに沿って順に入ります。
+
+---
+
+## Who this is for / career goal
+
+| | |
+|--|--|
+| **Audience** | Recruiters and hiring engineers evaluating mid-level mobile candidates in Japan |
+| **Career target** | Mid-level Flutter / mobile roles (May 2027 applications) |
+| **Portfolio deadline** | Feature-complete, screenshots, and interview notes by **15 February 2027** |
+| **Languages** | Product UIs English-first, with room for Japanese localization; docs English-primary with a JP hiring summary |
+
+This repo exists so a hiring manager can open it, run an app in under 15 minutes, and have a concrete technical conversation — not a slide deck of screenshots alone.
+
+---
+
+## Apps at a glance
+
+| App | Product pitch | What it shows | Window | Status |
+|-----|---------------|---------------|--------|--------|
+| **FocusTrack** | Habit and study tracker | Polished UI, theming, and animation | 10–30 Nov 2026 | Not started |
+| **Recall** | Spaced-repetition flashcards | State management, navigation, and forms | 1–14 Dec 2026 | Not started |
+| **FieldNotes** | Offline-first learning journal | Local database and persistence | 15 Dec 2026 – 4 Jan 2027 | Not started |
+| **EdPath** | College and career explorer | Networking, APIs, and caching | 5–18 Jan 2027 | Not started |
+| **SessionBoard** | Counseling session scheduler | Notifications, calendar, and device features | 19 Jan – 1 Feb 2027 | Not started |
+
+Per-app notes live in each folder under [`apps/`](apps/).
+
+---
+
+## Shared stack
+
+One core stack across all five apps keeps the portfolio coherent. Each app adds only the libraries it needs to prove its pillar.
+
+- Flutter 3 and Dart 3, Material 3, light and dark themes, and a shared typography and spacing language
+- `go_router` for navigation
+- Riverpod for state
+- `freezed` and `json_serializable` for models
+- Feature-first folders: presentation, domain, and data stay separate, with no business logic in widgets
+- Unit and widget tests on core logic; golden tests on FocusTrack, where UI is the point
+- GitHub Actions for analyze, test, and build, added as each app lands
+
+Cross-cutting notes: [docs/architecture.md](docs/architecture.md).
+
+---
+
+## What each app proves in an interview
+
+| App | Prove you can… |
+|-----|----------------|
+| **FocusTrack** | Design a distinctive Flutter UI: theming, motion, custom widgets, and accessibility without sacrificing structure. |
+| **Recall** | Own a clear state model for a multi-step flow (decks, review sessions, forms) with `go_router` and Riverpod. |
+| **FieldNotes** | Build an offline-first data layer with Drift, a repository, search, and an architecture that could accept sync later. |
+| **EdPath** | Ship a networking stack: Dio, caching, timeouts and retries, and honest loading / empty / error / offline UI. |
+| **SessionBoard** | Integrate with the device: local notifications, time zones, and calendar export or device calendar writes. |
+
+---
+
+## How to open and run
+
+Once an app has been generated, from the repo root:
+
+```bash
+cd apps/focus_track   # or recall / field_notes / ed_path / session_board
+flutter pub get
+flutter run
+```
+
+Requires the current stable Flutter SDK, plus Xcode (iOS) or Android Studio / an emulator (Android). Each app README will list any extra setup when that app is added.
+
+---
+
+## Repository layout
+
+```
+apps/
+  focus_track/      # habit and study tracker
+  recall/           # spaced-repetition flashcards
+  field_notes/      # offline-first learning journal
+  ed_path/          # college and career explorer
+  session_board/    # counseling scheduler
+docs/
+  architecture.md
+  screenshots/      # per-app folders for device PNGs
+ROADMAP.md
+README.md
+LICENSE
+```
+
+---
+
+## Roadmap
+
+**Path:** November 2026 → mid-February 2027 readiness → May 2027 applications.
+
+| Phase | Dates | Focus |
+|-------|-------|--------|
+| 1 | 10–30 Nov 2026 | Scaffolding, shared visual language, then FocusTrack |
+| 2 | 1–14 Dec 2026 | Recall |
+| 3 | 15 Dec 2026 – 4 Jan 2027 | FieldNotes, with holiday slack built in |
+| 4 | 5–18 Jan 2027 | EdPath |
+| 5 | 19 Jan – 1 Feb 2027 | SessionBoard |
+| 6 | 2–15 Feb 2027 | Screenshots, demo clips, README architecture notes, visual consistency |
+| 7 | 16–28 Feb 2027 | Buffer for leftover bugs or a late API change |
+
+Full plan: **[ROADMAP.md](ROADMAP.md)**.
+
+---
+
+## Honest limitations
+
+| Topic | Reality |
+|-------|---------|
+| **Implementation status** | The repo was initialized on 10 November 2026 with the plan and folder structure. App source lands on the schedule above. |
+| **Visibility** | The repository is private for now and should be made public before applications. |
+| **Screenshots** | Folders under [`docs/screenshots/`](docs/screenshots/) are ready; drop device PNGs during the February polish pass. |
+| **Tests / CI** | Added with each app, not in this initial commit. |
+
+---
+
+## License & contact
+
+MIT — see [LICENSE](LICENSE). Code may be referenced in portfolios and interviews.
+
+**Author:** Jian Wang
+**GitHub:** [wjdartmouth](https://github.com/wjdartmouth)
+
+---
+
+*Initialized: 10 November 2026 · Target readiness: 15 February 2027*

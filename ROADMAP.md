@@ -1,0 +1,67 @@
+# Flutter Portfolio Roadmap
+
+November 2026 → mid-February 2027 readiness, with a buffer to 28 February 2027. Applications are aimed at mid-level mobile roles in Japan from around May 2027.
+
+This schedule matches the locked plan from 10 November 2026. Update this file when a window slips or a scope item is cut.
+
+## Phase 1 — FocusTrack (10–30 Nov 2026)
+
+Habit and study tracker. Pillar: polished UI, theming, and animation.
+
+- Shared visual language (typography, spacing, light and dark Material 3 themes)
+- Daily habit list with streaks and a check-off animation
+- Weekly progress chart, habit detail, settings, and empty states
+- Golden and widget tests on the distinctive UI
+- About five screens. Out of scope: accounts, cloud sync, social features
+
+## Phase 2 — Recall (1–14 Dec 2026)
+
+Spaced-repetition flashcards. Pillar: state management, navigation, and forms.
+
+- Decks and cards CRUD
+- Review session with a simple spaced-repetition schedule
+- Session summary, stats, and a deep link into a deck
+- Riverpod model kept out of widgets; form validation
+- About five screens. Out of scope: accounts, shared decks, AI-generated cards
+
+## Phase 3 — FieldNotes (15 Dec 2026 – 4 Jan 2027)
+
+Offline-first learning journal. Pillar: local database and persistence. The window is longer because it overlaps the late-December holidays.
+
+- Notes with tags and full-text search
+- Drift (SQLite) behind a repository, local database as the source of truth
+- Architecture that could accept sync later without a rewrite
+- About five screens. Out of scope: cloud sync, collaboration, a full rich-text suite
+
+## Phase 4 — EdPath (5–18 Jan 2027)
+
+College and career explorer. Pillar: networking, APIs, and caching.
+
+- Search and filter, detail pages, saved list, compare
+- Dio with caching, timeouts, retries, and loading / empty / error / offline UI
+- A public education API, or a curated local dataset if API access gets in the way
+- About five screens. Out of scope: real applications, accounts, payments
+
+## Phase 5 — SessionBoard (19 Jan – 1 Feb 2027)
+
+Counseling scheduler. Pillar: notifications, calendar, and device features.
+
+- Calendar of sessions, with create and edit flows
+- Reminder notifications and time-zone-aware scheduling
+- ICS export or a write to the device calendar
+- About five screens. Out of scope: a booking marketplace, video calls, payments
+
+## Phase 6 — Polish (2–15 Feb 2027)
+
+- Screenshots and short demo clips
+- README architecture notes per app
+- Visual consistency pass across the five apps
+- Interview talking points brought up to date
+
+## Phase 7 — Buffer (16–28 Feb 2027)
+
+Held for leftover bugs, a late API change, or a cut that needs a replacement screen.
+
+## If a window slips
+
+Cut a screen or a stretch feature before borrowing days from the next app. Record the change here and in the root README status table.
