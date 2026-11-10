@@ -7,21 +7,47 @@ A habit and study tracker.
 | **Pillar** | Polished UI, theming, and animation |
 | **Window** | 10–30 November 2026 |
 | **Package** | `focus_track` |
-| **Status** | Not started (folder reserved 10 November 2026) |
+| **Org** | `com.jianwang.portfolio` |
+| **Status** | Core complete (10 November 2026) — screenshots in the February polish pass |
 | **Adds** | `flutter_animate`, custom motion, and a distinctive theme |
-| **Screens** | About five: habit list, habit detail, weekly progress, settings, empty state |
+| **Screens** | Today (habit list), habit detail, weekly progress, settings, and a real empty state |
+
+FocusTrack is the first of five portfolio apps. It is built to look considered in an interview: typography and color, motion that means something, and a feature-first structure you can walk through without apologizing for a default Material seed.
 
 ## In scope
 
 - Daily habit list with streaks and a satisfying check-off animation
-- Weekly progress chart and a focused typography and color system
-- Light and dark themes, list transitions, and basic accessibility
+- Weekly progress visualization and a focused typography and color system
+- Light and dark Material 3 themes, list transitions, and basic accessibility
+- Local persistence so check-offs survive a restart (`shared_preferences`)
+- Sample study habits seeded on first launch
 
 ## Out of scope
 
 - Accounts, cloud sync, and social or sharing features
+- Drift / a local database (that is FieldNotes)
+
+## What it shows in an interview
+
+- **Theme.** An explicit ink-and-paper ColorScheme and bundled Fraunces + Figtree type, not `ColorScheme.fromSeed(Colors.deepPurple)`. Light is warm paper; dark is ink. The user can pin system, light, or dark in Settings.
+- **Motion.** Checking off a habit fills a custom toggle, draws a check, and releases a short spark burst. The today list staggers in on first load; detail routes fade and slide via `go_router`.
+- **Navigation and structure.** A `StatefulShellRoute` keeps Today / This week / Settings, with detail and edit pushed on the root navigator. Domain logic (streaks, weekly rates, eligibility) lives outside widgets.
+- **State.** Riverpod `AsyncNotifier`s talk to a repository. The first launch seeds five study-flavored habits so the UI is immediately demo-ready.
+- **Accessibility.** Semantic labels and checked state on the toggle, 48dp targets, and contrast that does not rely on color alone (a check mark plus a streak badge).
+
+## Screens
+
+1. **Today** — weekday and date, a completion ring, habit cards with streaks, and the check-off control.
+2. **Habit detail** — note, current and best streaks, a 28-day history grid, edit and delete.
+3. **This week** — Monday-aligned week, animated bars, and a per-habit row of day dots. Adjacent weeks can be paged, but you cannot walk past the current week.
+4. **Settings** — system / light / dark, plus demo actions to remove all habits or restore the sample set.
+5. **Empty state** — a custom empty mark and a call to add the first habit, shown when the list is empty (use **Remove all habits** in Settings to see it after the first launch).
+
+You can also add and edit a habit (name, optional note, icon, and accent color).
 
 ## Run
+
+Requires the current stable Flutter SDK (3.x), plus Xcode (iOS) or Android Studio / an emulator (Android). Web is also generated for local preview.
 
 ```bash
 cd apps/focus_track
@@ -29,4 +55,27 @@ flutter pub get
 flutter run
 ```
 
-This folder will hold a standard Flutter project once Phase work for this app begins.
+```bash
+flutter analyze
+flutter test
+```
+
+Check-offs and the selected theme are stored on device. There is no account and no network requirement after the app is installed.
+
+## Architecture
+
+```
+lib/
+  app/           # bootstrap, router, theme, providers
+  features/
+    habits/      # list, detail, edit, domain, persistence
+    progress/    # weekly visualization
+    settings/    # appearance and demo data
+  shared/        # calendar helpers and visual mappings
+```
+
+Streaks stay current if today or yesterday is complete, then count consecutive calendar days backward. A habit is only eligible on or after the day it was created. Persistence is a JSON list in `shared_preferences`, kept deliberately light so this app can stay about UI.
+
+## Current status
+
+Core app, unit and widget tests, golden tests for the empty state and habit card, and a path-filtered GitHub Actions workflow are in place. Device screenshots still land under `docs/screenshots/focus_track/` during the February polish pass.

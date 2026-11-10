@@ -8,6 +8,8 @@ This schedule matches the locked plan from 10 November 2026. Update this file wh
 
 Habit and study tracker. Pillar: polished UI, theming, and animation.
 
+**Status:** Core complete, 10 November 2026. Screenshots remain for the February polish pass.
+
 - Shared visual language (typography, spacing, light and dark Material 3 themes)
 - Daily habit list with streaks and a check-off animation
 - Weekly progress chart, habit detail, settings, and empty states
