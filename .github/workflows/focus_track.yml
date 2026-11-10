@@ -1,0 +1,37 @@
+name: FocusTrack
+
+on:
+  push:
+    paths:
+      - "apps/focus_track/**"
+      - ".github/workflows/focus_track.yml"
+  pull_request:
+    paths:
+      - "apps/focus_track/**"
+      - ".github/workflows/focus_track.yml"
+
+jobs:
+  analyze-and-test:
+    name: Analyze and test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/focus_track
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Test
+        run: flutter test
