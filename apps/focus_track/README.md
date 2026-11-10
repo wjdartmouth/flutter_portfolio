@@ -78,4 +78,4 @@ Streaks stay current if today or yesterday is complete, then count consecutive c
 
 ## Current status
 
-Core app, unit and widget tests, golden tests for the empty state and habit card, and a path-filtered GitHub Actions workflow are in place. Device screenshots still land under `docs/screenshots/focus_track/` during the February polish pass.
+Core app, unit and widget tests, and golden tests for the empty state and habit card are in place. Device screenshots still land under `docs/screenshots/focus_track/` during the February polish pass.

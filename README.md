@@ -140,7 +140,7 @@ Full plan: **[ROADMAP.md](ROADMAP.md)**.
 | **Implementation status** | FocusTrack's core app landed on 10 November 2026. Recall, FieldNotes, EdPath, and SessionBoard still follow the schedule above. |
 | **Visibility** | The repository is private for now and should be made public before applications. |
 | **Screenshots** | Folders under [`docs/screenshots/`](docs/screenshots/) are ready; drop device PNGs during the February polish pass. |
-| **Tests / CI** | FocusTrack has unit, widget, and golden tests, plus a path-filtered GitHub Actions workflow. Later apps add their own. |
+| **Tests / CI** | FocusTrack has unit, widget, and golden tests. Later apps add their own. A path-filtered GitHub Actions workflow is ready to add once a token with the `workflow` scope can push it. |
 
 ---
 
