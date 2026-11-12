@@ -15,13 +15,12 @@ void main() {
     icon: HabitIconKind.book,
     accent: HabitAccent.teal,
     createdAt: DateTime(2026, 10, 1),
-    completionDays: <DateTime>{
-      DateTime(2026, 11, 8),
-      DateTime(2026, 11, 9),
-    },
+    completionDays: <DateTime>{DateTime(2026, 11, 8), DateTime(2026, 11, 9)},
   );
 
-  testWidgets('habit card golden — unchecked light', (WidgetTester tester) async {
+  testWidgets('habit card golden — unchecked light', (
+    WidgetTester tester,
+  ) async {
     await tester.binding.setSurfaceSize(const Size(390, 160));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -46,6 +45,36 @@ void main() {
     await expectLater(
       find.byType(HabitCard),
       matchesGoldenFile('goldens/habit_card_light.png'),
+    );
+  });
+
+  testWidgets('habit card golden — unchecked dark', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 160));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(16),
+            child: HabitCard(
+              habit: habit,
+              stats: HabitStats.from(habit, now: DateTime(2026, 11, 10)),
+              onToggleToday: () {},
+              onOpen: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await expectLater(
+      find.byType(HabitCard),
+      matchesGoldenFile('goldens/habit_card_dark.png'),
     );
   });
 }

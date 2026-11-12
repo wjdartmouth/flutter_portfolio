@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 
 import '../../../app/providers.dart';
 import '../../../shared/utils/calendar_date.dart';
+import '../../../shared/utils/motion.dart';
 import '../../../shared/widgets/today_ring.dart';
 import '../domain/habit.dart';
 import '../domain/habit_stats.dart';
@@ -50,7 +51,7 @@ class _HabitListScreenState extends ConsumerState<HabitListScreen> {
           data: (List<Habit> items) => _HabitListBody(
             habits: items,
             now: now,
-            playEntrance: _playEntrance,
+            playEntrance: _playEntrance && !AppMotion.reduce(context),
             onAdd: () => context.push('/habits/new'),
             onOpen: (Habit habit) => context.push('/habits/${habit.id}'),
             onToggle: (Habit habit) => ref
@@ -73,7 +74,7 @@ class _HabitListScreenState extends ConsumerState<HabitListScreen> {
   }
 }
 
-class _HabitListBody extends StatelessWidget {
+class _HabitListBody extends StatefulWidget {
   const _HabitListBody({
     required this.habits,
     required this.now,
@@ -91,9 +92,58 @@ class _HabitListBody extends StatelessWidget {
   final ValueChanged<Habit> onToggle;
 
   @override
+  State<_HabitListBody> createState() => _HabitListBodyState();
+}
+
+class _HabitListBodyState extends State<_HabitListBody> {
+  late int _previousCompleted;
+  bool _celebrate = false;
+
+  int get _completedCount {
+    final DateTime today = CalendarDate.today(widget.now);
+    return widget.habits
+        .where((Habit habit) => habit.isCompletedOn(today))
+        .length;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _previousCompleted = _completedCount;
+  }
+
+  @override
+  void didUpdateWidget(covariant _HabitListBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final int completed = _completedCount;
+    final int total = widget.habits.length;
+    final bool celebrate =
+        total > 0 &&
+        completed == total &&
+        (_celebrate || _previousCompleted < total);
+    if (completed < total) {
+      if (_celebrate || _previousCompleted != completed) {
+        setState(() {
+          _celebrate = false;
+          _previousCompleted = completed;
+        });
+      } else {
+        _previousCompleted = completed;
+      }
+      return;
+    }
+    if (celebrate != _celebrate || _previousCompleted != completed) {
+      setState(() {
+        _celebrate = celebrate;
+        _previousCompleted = completed;
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final DateTime today = CalendarDate.today(now);
-    final int completed = habits.where((Habit habit) => habit.isCompletedOn(today)).length;
+    final DateTime today = CalendarDate.today(widget.now);
+    final int completed = _completedCount;
 
     return CustomScrollView(
       slivers: <Widget>[
@@ -101,30 +151,31 @@ class _HabitListBody extends StatelessWidget {
           child: _TodayHeader(
             now: today,
             completed: completed,
-            total: habits.length,
+            total: widget.habits.length,
+            celebrate: _celebrate,
           ),
         ),
-        if (habits.isEmpty)
+        if (widget.habits.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
-            child: EmptyHabits(onAdd: onAdd),
+            child: EmptyHabits(onAdd: widget.onAdd),
           )
         else
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
             sliver: SliverList.separated(
-              itemCount: habits.length,
+              itemCount: widget.habits.length,
               separatorBuilder: (BuildContext context, int index) =>
                   const SizedBox(height: 12),
               itemBuilder: (BuildContext context, int index) {
-                final Habit habit = habits[index];
+                final Habit habit = widget.habits[index];
                 final Widget card = HabitCard(
                   habit: habit,
                   stats: HabitStats.from(habit, now: today),
-                  onToggleToday: () => onToggle(habit),
-                  onOpen: () => onOpen(habit),
+                  onToggleToday: () => widget.onToggle(habit),
+                  onOpen: () => widget.onOpen(habit),
                 );
-                if (!playEntrance) {
+                if (!widget.playEntrance) {
                   return card;
                 }
                 return card
@@ -150,11 +201,13 @@ class _TodayHeader extends StatelessWidget {
     required this.now,
     required this.completed,
     required this.total,
+    required this.celebrate,
   });
 
   final DateTime now;
   final int completed;
   final int total;
+  final bool celebrate;
 
   @override
   Widget build(BuildContext context) {
@@ -162,11 +215,12 @@ class _TodayHeader extends StatelessWidget {
     final ColorScheme scheme = theme.colorScheme;
     final String weekday = DateFormat.EEEE().format(now);
     final String date = DateFormat('d MMMM').format(now);
+    final bool allComplete = total > 0 && completed == total;
     final String summary = total == 0
         ? 'Add your first habit to begin a streak.'
-        : completed == total
-            ? 'Every habit is checked off today.'
-            : '$completed of $total complete today';
+        : allComplete
+        ? 'Every habit is checked off today.'
+        : '$completed of $total complete today';
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
@@ -196,17 +250,30 @@ class _TodayHeader extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 12),
-                Text(
-                  summary,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: scheme.onSurfaceVariant,
+                AnimatedSwitcher(
+                  duration: AppMotion.duration(
+                    context,
+                    const Duration(milliseconds: 280),
+                  ),
+                  child: Text(
+                    summary,
+                    key: ValueKey<String>(summary),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: allComplete
+                          ? scheme.primary
+                          : scheme.onSurfaceVariant,
+                      fontFamily: allComplete ? 'Fraunces' : null,
+                      fontStyle: allComplete
+                          ? FontStyle.italic
+                          : FontStyle.normal,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
           const SizedBox(width: 12),
-          TodayRing(completed: completed, total: total),
+          TodayRing(completed: completed, total: total, celebrate: celebrate),
         ],
       ),
     );

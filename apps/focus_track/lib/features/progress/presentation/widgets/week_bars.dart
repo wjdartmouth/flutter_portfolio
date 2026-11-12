@@ -3,14 +3,11 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../shared/utils/calendar_date.dart';
+import '../../../../shared/utils/motion.dart';
 import '../../domain/weekly_progress.dart';
 
 class WeekBars extends StatelessWidget {
-  const WeekBars({
-    super.key,
-    required this.progress,
-    required this.today,
-  });
+  const WeekBars({super.key, required this.progress, required this.today});
 
   final WeeklyProgress progress;
   final DateTime today;
@@ -95,27 +92,17 @@ class _DayBar extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: track,
                           borderRadius: BorderRadius.circular(11),
-                          border: isToday ? Border.all(color: todayOutline, width: 1.5) : null,
+                          border: isToday
+                              ? Border.all(color: todayOutline, width: 1.5)
+                              : null,
                         ),
                       ),
                       if (fill > 0)
-                        Container(
-                          width: 22,
+                        _FillBar(
                           height: fill.clamp(8, height),
-                          decoration: BoxDecoration(
-                            color: color,
-                            borderRadius: BorderRadius.circular(11),
-                          ),
-                        )
-                            .animate()
-                            .scaleY(
-                              begin: 0.05,
-                              end: 1,
-                              alignment: Alignment.bottomCenter,
-                              duration: 520.ms,
-                              delay: delay,
-                              curve: Curves.easeOutCubic,
-                            ),
+                          color: color,
+                          delay: delay,
+                        ),
                     ],
                   );
                 },
@@ -131,6 +118,41 @@ class _DayBar extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _FillBar extends StatelessWidget {
+  const _FillBar({
+    required this.height,
+    required this.color,
+    required this.delay,
+  });
+
+  final double height;
+  final Color color;
+  final Duration delay;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget bar = Container(
+      width: 22,
+      height: height,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(11),
+      ),
+    );
+    if (AppMotion.reduce(context)) {
+      return bar;
+    }
+    return bar.animate().scaleY(
+      begin: 0.05,
+      end: 1,
+      alignment: Alignment.bottomCenter,
+      duration: 520.ms,
+      delay: delay,
+      curve: Curves.easeOutCubic,
     );
   }
 }

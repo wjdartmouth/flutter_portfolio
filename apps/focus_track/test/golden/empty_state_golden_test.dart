@@ -12,9 +12,7 @@ void main() {
       MaterialApp(
         theme: AppTheme.light(),
         home: const Scaffold(
-          body: Center(
-            child: EmptyHabits(onAdd: _noop),
-          ),
+          body: Center(child: EmptyHabits(onAdd: _noop)),
         ),
       ),
     );
@@ -23,6 +21,26 @@ void main() {
     await expectLater(
       find.byType(EmptyHabits),
       matchesGoldenFile('goldens/empty_habits_light.png'),
+    );
+  });
+
+  testWidgets('empty state golden — dark', (WidgetTester tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: const Scaffold(
+          body: Center(child: EmptyHabits(onAdd: _noop)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await expectLater(
+      find.byType(EmptyHabits),
+      matchesGoldenFile('goldens/empty_habits_dark.png'),
     );
   });
 }

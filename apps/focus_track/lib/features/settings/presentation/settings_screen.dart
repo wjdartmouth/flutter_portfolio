@@ -11,7 +11,9 @@ class SettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final ThemeData theme = Theme.of(context);
     final ColorScheme scheme = theme.colorScheme;
-    final ThemeMode mode = ref.watch(themeControllerProvider).maybeWhen(
+    final ThemeMode mode = ref
+        .watch(themeControllerProvider)
+        .maybeWhen(
           data: (ThemeMode value) => value,
           orElse: () => ThemeMode.system,
         );
@@ -35,7 +37,9 @@ class SettingsScreen extends ConsumerWidget {
             const SizedBox(height: 8),
             Text(
               'A warm paper light theme and an ink dark theme, or follow the system.',
-              style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
             ),
             const SizedBox(height: 16),
             Material(
@@ -73,11 +77,22 @@ class SettingsScreen extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 36),
+            Text('Motion', style: theme.textTheme.headlineSmall),
+            const SizedBox(height: 8),
+            Text(
+              'Check-off, list, chart, and route motion follows your system Reduce Motion setting. When it is on, the UI still updates, just without animation.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 36),
             Text('Demo data', style: theme.textTheme.headlineSmall),
             const SizedBox(height: 8),
             Text(
               'Sample study habits are seeded on first launch. Clearing them is the way to see the empty state.',
-              style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
             ),
             const SizedBox(height: 16),
             OutlinedButton(
@@ -129,9 +144,8 @@ class SettingsScreen extends ConsumerWidget {
     }
     await ref.read(habitsControllerProvider.notifier).clearAll();
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('All habits removed.')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('All habits removed.')));
     }
   }
 
@@ -162,9 +176,9 @@ class SettingsScreen extends ConsumerWidget {
     }
     await ref.read(habitsControllerProvider.notifier).restoreSamples();
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Sample habits restored.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Sample habits restored.')));
     }
   }
 }

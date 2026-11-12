@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_colors.dart';
+import '../../../../shared/utils/motion.dart';
 import '../../../../shared/widgets/habit_visuals.dart';
 import '../../domain/habit.dart';
 import '../../domain/habit_stats.dart';
@@ -31,7 +32,7 @@ class HabitCard extends StatelessWidget {
     final bool done = stats.completedToday;
 
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 280),
+      duration: AppMotion.duration(context, const Duration(milliseconds: 280)),
       curve: Curves.easeOutCubic,
       decoration: BoxDecoration(
         color: done
@@ -73,7 +74,9 @@ class HabitCard extends StatelessWidget {
                     children: <Widget>[
                       Text(
                         habit.name,
-                        style: theme.textTheme.titleLarge?.copyWith(fontSize: 20),
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontSize: 20,
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),

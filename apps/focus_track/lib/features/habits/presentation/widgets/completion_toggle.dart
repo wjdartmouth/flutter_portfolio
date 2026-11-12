@@ -1,9 +1,12 @@
 import 'dart:math' as math;
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// A 48dp check-off control with a fill, a check mark, and a short spark burst.
+import '../../../../shared/utils/motion.dart';
+
+/// A 48dp check-off control with a fill, a drawn check mark, and a short spark burst.
 class CompletionToggle extends StatefulWidget {
   const CompletionToggle({
     super.key,
@@ -45,14 +48,35 @@ class _CompletionToggleState extends State<CompletionToggle>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final bool reduce = AppMotion.reduce(context);
+    _fill.duration = reduce ? Duration.zero : const Duration(milliseconds: 420);
+    _fill.reverseDuration = reduce
+        ? Duration.zero
+        : const Duration(milliseconds: 220);
+    _burst.duration = reduce
+        ? Duration.zero
+        : const Duration(milliseconds: 560);
+  }
+
+  @override
   void didUpdateWidget(covariant CompletionToggle oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.completed == widget.completed) {
       return;
     }
+    final bool reduce = AppMotion.reduce(context);
     if (widget.completed) {
-      _fill.forward();
-      _burst.forward(from: 0);
+      if (reduce) {
+        _fill.value = 1;
+        _burst.value = 0;
+      } else {
+        _fill.forward();
+        _burst.forward(from: 0);
+      }
+    } else if (reduce) {
+      _fill.value = 0;
     } else {
       _fill.reverse();
     }
@@ -66,7 +90,9 @@ class _CompletionToggleState extends State<CompletionToggle>
   }
 
   void _handleTap() {
-    HapticFeedback.lightImpact();
+    if (!AppMotion.reduce(context)) {
+      HapticFeedback.lightImpact();
+    }
     widget.onChanged(!widget.completed);
   }
 
@@ -134,6 +160,13 @@ class _TogglePainter extends CustomPainter {
   final Color outline;
   final Color check;
 
+  static Path _checkPath(Size size) {
+    return Path()
+      ..moveTo(size.width * 0.26, size.height * 0.52)
+      ..lineTo(size.width * 0.44, size.height * 0.70)
+      ..lineTo(size.width * 0.76, size.height * 0.32);
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final Offset center = size.center(Offset.zero);
@@ -154,17 +187,24 @@ class _TogglePainter extends CustomPainter {
     if (progress <= 0) {
       return;
     }
-    final Path path = Path()
-      ..moveTo(size.width * 0.26, size.height * 0.52)
-      ..lineTo(size.width * 0.44, size.height * 0.70)
-      ..lineTo(size.width * 0.76, size.height * 0.32);
     final Paint checkPaint = Paint()
-      ..color = check.withValues(alpha: progress)
+      ..color = check
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.4
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(path, checkPaint);
+
+    // Draw the check as a growing stroke so the motion is readable.
+    final double checkProgress = ((progress - 0.35) / 0.65).clamp(0.0, 1.0);
+    if (checkProgress <= 0) {
+      return;
+    }
+    for (final PathMetric metric in _checkPath(size).computeMetrics()) {
+      canvas.drawPath(
+        metric.extractPath(0, metric.length * checkProgress),
+        checkPaint,
+      );
+    }
   }
 
   @override
@@ -194,7 +234,8 @@ class _BurstPainter extends CustomPainter {
 
     for (var i = 0; i < 5; i++) {
       final double angle = -math.pi / 2 + (i * (2 * math.pi / 5));
-      final Offset offset = Offset(math.cos(angle), math.sin(angle)) * (10 + travel);
+      final Offset offset =
+          Offset(math.cos(angle), math.sin(angle)) * (10 + travel);
       canvas.drawCircle(center + offset, 2.2 * (1 - progress * 0.4), paint);
     }
   }

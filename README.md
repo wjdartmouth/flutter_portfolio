@@ -23,7 +23,7 @@ A sibling native portfolio lives at [wjdartmouth/mobile-dev-portfolio](https://g
 | **方針** | デモ止まりではなく、永続化・ネットワーキング・通知・アクセシビリティ・テスト／CI まで段階的に厚くする |
 | **ロードマップ** | 詳細は [ROADMAP.md](ROADMAP.md)（2026年11月 → 2027年2月） |
 
-このリポジトリは 2026年11月10日に計画とフォルダ構成で初期化しています。FocusTrack のコア実装は同日に入りました。残りのアプリはロードマップに沿って順に入ります。
+このリポジトリは 2026年11月10日に計画とフォルダ構成で初期化しています。FocusTrack のコア実装は同日に入り、2026年11月12日にモーションとアクセシビリティの磨きを追加しています。残りのアプリはロードマップに沿って順に入ります。
 
 ---
 
@@ -44,7 +44,7 @@ This repo exists so a hiring manager can open it, run an app in under 15 minutes
 
 | App | Product pitch | What it shows | Window | Status |
 |-----|---------------|---------------|--------|--------|
-| **FocusTrack** | Habit and study tracker | Polished UI, theming, and animation | 10–30 Nov 2026 | Core complete |
+| **FocusTrack** | Habit and study tracker | Polished UI, theming, and animation | 10–30 Nov 2026 | Core complete; motion polish on 12 Nov 2026 |
 | **Recall** | Spaced-repetition flashcards | State management, navigation, and forms | 1–14 Dec 2026 | Not started |
 | **FieldNotes** | Offline-first learning journal | Local database and persistence | 15 Dec 2026 – 4 Jan 2027 | Not started |
 | **EdPath** | College and career explorer | Networking, APIs, and caching | 5–18 Jan 2027 | Not started |
@@ -137,10 +137,10 @@ Full plan: **[ROADMAP.md](ROADMAP.md)**.
 
 | Topic | Reality |
 |-------|---------|
-| **Implementation status** | FocusTrack's core app landed on 10 November 2026. Recall, FieldNotes, EdPath, and SessionBoard still follow the schedule above. |
+| **Implementation status** | FocusTrack's core app landed on 10 November 2026, with a motion and accessibility polish pass on 12 November 2026. Recall, FieldNotes, EdPath, and SessionBoard still follow the schedule above. |
 | **Visibility** | The repository is private for now and should be made public before applications. |
 | **Screenshots** | Folders under [`docs/screenshots/`](docs/screenshots/) are ready; drop device PNGs during the February polish pass. |
-| **Tests / CI** | FocusTrack has unit, widget, and golden tests. Later apps add their own. A path-filtered GitHub Actions workflow is ready to add once a token with the `workflow` scope can push it. |
+| **Tests / CI** | FocusTrack has unit, widget, and light/dark golden tests, plus a path-filtered GitHub Actions workflow that analyzes and tests on push. Later apps add their own. |
 
 ---
 

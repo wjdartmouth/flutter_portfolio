@@ -8,12 +8,13 @@ This schedule matches the locked plan from 10 November 2026. Update this file wh
 
 Habit and study tracker. Pillar: polished UI, theming, and animation.
 
-**Status:** Core complete, 10 November 2026. Screenshots remain for the February polish pass.
+**Status:** Core complete, 10 November 2026. Motion and accessibility polish landed 12 November 2026. Screenshots remain for the February polish pass.
 
 - Shared visual language (typography, spacing, light and dark Material 3 themes)
 - Daily habit list with streaks and a check-off animation
 - Weekly progress chart, habit detail, settings, and empty states
-- Golden and widget tests on the distinctive UI
+- Golden and widget tests on the distinctive UI, including light and dark goldens
+- Animated today ring, a drawn check-off stroke, a short celebration when the day is complete, and respect for system Reduce Motion
 - About five screens. Out of scope: accounts, cloud sync, social features
 
 ## Phase 2 — Recall (1–14 Dec 2026)

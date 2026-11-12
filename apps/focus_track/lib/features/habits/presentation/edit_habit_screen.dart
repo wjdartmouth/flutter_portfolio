@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../shared/utils/motion.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../shared/widgets/habit_visuals.dart';
 import '../domain/habit.dart';
@@ -41,7 +42,10 @@ class _EditHabitScreenState extends ConsumerState<EditHabitScreen> {
       _loaded = true;
       return;
     }
-    final Habit? habit = ref.read(habitByIdProvider(widget.habitId!)).asData?.value;
+    final Habit? habit = ref
+        .read(habitByIdProvider(widget.habitId!))
+        .asData
+        ?.value;
     if (habit == null) {
       return;
     }
@@ -57,7 +61,9 @@ class _EditHabitScreenState extends ConsumerState<EditHabitScreen> {
     if (!(_formKey.currentState?.validate() ?? false)) {
       return;
     }
-    final HabitsController controller = ref.read(habitsControllerProvider.notifier);
+    final HabitsController controller = ref.read(
+      habitsControllerProvider.notifier,
+    );
     if (_existing != null) {
       await controller.updateHabit(
         _existing!.copyWith(
@@ -91,9 +97,7 @@ class _EditHabitScreenState extends ConsumerState<EditHabitScreen> {
     final ColorScheme scheme = theme.colorScheme;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(_isEditing ? 'Edit habit' : 'New habit'),
-      ),
+      appBar: AppBar(title: Text(_isEditing ? 'Edit habit' : 'New habit')),
       body: Form(
         key: _formKey,
         child: ListView(
@@ -144,13 +148,15 @@ class _EditHabitScreenState extends ConsumerState<EditHabitScreen> {
             const SizedBox(height: 12),
             Row(
               children: <Widget>[
-                for (final HabitAccent accent in HabitAccent.values) ...<Widget>[
+                for (final HabitAccent accent
+                    in HabitAccent.values) ...<Widget>[
                   _AccentChoice(
                     accent: accent,
                     selected: _accent == accent,
                     onTap: () => setState(() => _accent = accent),
                   ),
-                  if (accent != HabitAccent.values.last) const SizedBox(width: 10),
+                  if (accent != HabitAccent.values.last)
+                    const SizedBox(width: 10),
                 ],
               ],
             ),
@@ -162,7 +168,9 @@ class _EditHabitScreenState extends ConsumerState<EditHabitScreen> {
             const SizedBox(height: 8),
             Text(
               'Habits stay on this device. There is no account or cloud sync.',
-              style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
               textAlign: TextAlign.center,
             ),
           ],
@@ -197,7 +205,9 @@ class _IconChoice extends StatelessWidget {
           width: 48,
           height: 48,
           decoration: BoxDecoration(
-            color: selected ? scheme.primaryContainer : scheme.surfaceContainerLow,
+            color: selected
+                ? scheme.primaryContainer
+                : scheme.surfaceContainerLow,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: selected ? scheme.primary : scheme.outlineVariant,
@@ -239,14 +249,20 @@ class _AccentChoice extends StatelessWidget {
           height: 48,
           child: Center(
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
+              duration: AppMotion.duration(
+                context,
+                const Duration(milliseconds: 200),
+              ),
               width: selected ? 36 : 28,
               height: selected ? 36 : 28,
               decoration: BoxDecoration(
                 color: color,
                 shape: BoxShape.circle,
                 border: selected
-                    ? Border.all(color: Theme.of(context).colorScheme.onSurface, width: 2)
+                    ? Border.all(
+                        color: Theme.of(context).colorScheme.onSurface,
+                        width: 2,
+                      )
                     : null,
               ),
             ),

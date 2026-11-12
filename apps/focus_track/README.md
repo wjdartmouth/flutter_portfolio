@@ -8,7 +8,7 @@ A habit and study tracker.
 | **Window** | 10–30 November 2026 |
 | **Package** | `focus_track` |
 | **Org** | `com.jianwang.portfolio` |
-| **Status** | Core complete (10 November 2026) — screenshots in the February polish pass |
+| **Status** | Core complete (10 November 2026); motion polish (12 November 2026) — screenshots in the February polish pass |
 | **Adds** | `flutter_animate`, custom motion, and a distinctive theme |
 | **Screens** | Today (habit list), habit detail, weekly progress, settings, and a real empty state |
 
@@ -30,10 +30,10 @@ FocusTrack is the first of five portfolio apps. It is built to look considered i
 ## What it shows in an interview
 
 - **Theme.** An explicit ink-and-paper ColorScheme and bundled Fraunces + Figtree type, not `ColorScheme.fromSeed(Colors.deepPurple)`. Light is warm paper; dark is ink. The user can pin system, light, or dark in Settings.
-- **Motion.** Checking off a habit fills a custom toggle, draws a check, and releases a short spark burst. The today list staggers in on first load; detail routes fade and slide via `go_router`.
+- **Motion.** Checking off a habit fills a custom toggle, draws the check as a growing stroke, and releases a short spark burst. The today ring animates as completions change, and a soft halo plays when every habit is done. The today list staggers in on first load; detail routes fade and slide via `go_router`. All of this follows the system Reduce Motion setting.
 - **Navigation and structure.** A `StatefulShellRoute` keeps Today / This week / Settings, with detail and edit pushed on the root navigator. Domain logic (streaks, weekly rates, eligibility) lives outside widgets.
 - **State.** Riverpod `AsyncNotifier`s talk to a repository. The first launch seeds five study-flavored habits so the UI is immediately demo-ready.
-- **Accessibility.** Semantic labels and checked state on the toggle, 48dp targets, and contrast that does not rely on color alone (a check mark plus a streak badge).
+- **Accessibility.** Semantic labels and checked state on the toggle, 48dp targets, contrast that does not rely on color alone (a check mark plus a streak badge), and Reduce Motion support so the UI still updates without animation.
 
 ## Screens
 
@@ -78,4 +78,4 @@ Streaks stay current if today or yesterday is complete, then count consecutive c
 
 ## Current status
 
-Core app, unit and widget tests, and golden tests for the empty state and habit card are in place. Device screenshots still land under `docs/screenshots/focus_track/` during the February polish pass.
+Core app, unit and widget tests, and light and dark golden tests for the empty state and habit card are in place. Motion now includes an animated today ring, a drawn check stroke, a day-complete celebration, and Reduce Motion support. Device screenshots still land under `docs/screenshots/focus_track/` during the February polish pass.
