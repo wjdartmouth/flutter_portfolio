@@ -2,13 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../shared/utils/motion.dart';
+import '../../../app/providers.dart';
 import '../../../app/theme/app_colors.dart';
+import '../../../shared/utils/motion.dart';
 import '../../../shared/widgets/habit_visuals.dart';
 import '../domain/habit.dart';
 import '../domain/habit_accent.dart';
 import '../domain/habit_icon_kind.dart';
 import 'habits_controller.dart';
+import 'widgets/habit_preview.dart';
 
 class EditHabitScreen extends ConsumerStatefulWidget {
   const EditHabitScreen({super.key, this.habitId});
@@ -31,10 +33,25 @@ class _EditHabitScreenState extends ConsumerState<EditHabitScreen> {
   bool get _isEditing => widget.habitId != null;
 
   @override
+  void initState() {
+    super.initState();
+    _name.addListener(_onFormChanged);
+    _note.addListener(_onFormChanged);
+  }
+
+  @override
   void dispose() {
+    _name.removeListener(_onFormChanged);
+    _note.removeListener(_onFormChanged);
     _name.dispose();
     _note.dispose();
     super.dispose();
+  }
+
+  void _onFormChanged() {
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   void _hydrateIfNeeded() {
@@ -95,6 +112,7 @@ class _EditHabitScreenState extends ConsumerState<EditHabitScreen> {
 
     final ThemeData theme = Theme.of(context);
     final ColorScheme scheme = theme.colorScheme;
+    final DateTime now = ref.watch(clockProvider)();
 
     return Scaffold(
       appBar: AppBar(title: Text(_isEditing ? 'Edit habit' : 'New habit')),
@@ -103,6 +121,14 @@ class _EditHabitScreenState extends ConsumerState<EditHabitScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
           children: <Widget>[
+            HabitPreview(
+              name: _name.text,
+              icon: _icon,
+              accent: _accent,
+              existing: _existing,
+              now: now,
+            ),
+            const SizedBox(height: 28),
             TextFormField(
               controller: _name,
               textCapitalization: TextCapitalization.sentences,
@@ -139,6 +165,7 @@ class _EditHabitScreenState extends ConsumerState<EditHabitScreen> {
                   _IconChoice(
                     kind: kind,
                     selected: _icon == kind,
+                    accent: _accent,
                     onTap: () => setState(() => _icon = kind),
                   ),
               ],
@@ -184,16 +211,24 @@ class _IconChoice extends StatelessWidget {
   const _IconChoice({
     required this.kind,
     required this.selected,
+    required this.accent,
     required this.onTap,
   });
 
   final HabitIconKind kind;
   final bool selected;
+  final HabitAccent accent;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    final Color accentColor = AppColors.accent(accent, theme.brightness);
+    final Color accentContainer = AppColors.accentContainer(
+      accent,
+      theme.brightness,
+    );
     return Semantics(
       button: true,
       selected: selected,
@@ -201,21 +236,23 @@ class _IconChoice extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(14),
-        child: Ink(
+        child: AnimatedContainer(
+          duration: AppMotion.duration(
+            context,
+            const Duration(milliseconds: 200),
+          ),
           width: 48,
           height: 48,
           decoration: BoxDecoration(
-            color: selected
-                ? scheme.primaryContainer
-                : scheme.surfaceContainerLow,
+            color: selected ? accentContainer : scheme.surfaceContainerLow,
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: selected ? scheme.primary : scheme.outlineVariant,
+              color: selected ? accentColor : scheme.outlineVariant,
             ),
           ),
           child: Icon(
             HabitVisuals.icon(kind),
-            color: selected ? scheme.primary : scheme.onSurfaceVariant,
+            color: selected ? accentColor : scheme.onSurfaceVariant,
           ),
         ),
       ),

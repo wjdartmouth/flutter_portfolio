@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +9,7 @@ import 'package:intl/intl.dart';
 import '../../../app/providers.dart';
 import '../../../shared/utils/calendar_date.dart';
 import '../../../shared/utils/motion.dart';
+import '../../../shared/widgets/focus_skeleton.dart';
 import '../../../shared/widgets/today_ring.dart';
 import '../domain/habit.dart';
 import '../domain/habit_stats.dart';
@@ -43,7 +46,7 @@ class _HabitListScreenState extends ConsumerState<HabitListScreen> {
     return Scaffold(
       body: SafeArea(
         child: habits.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
+          loading: () => const TodayListSkeleton(),
           error: (Object error, StackTrace stackTrace) => _ErrorView(
             message: 'Could not load habits.',
             onRetry: () => ref.invalidate(habitsControllerProvider),
@@ -132,10 +135,26 @@ class _HabitListBodyState extends State<_HabitListBody> {
       }
       return;
     }
+    final bool becameComplete = celebrate && !_celebrate;
     if (celebrate != _celebrate || _previousCompleted != completed) {
       setState(() {
         _celebrate = celebrate;
         _previousCompleted = completed;
+      });
+    }
+    if (becameComplete) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) {
+          return;
+        }
+        HapticFeedback.mediumImpact();
+        if (MediaQuery.supportsAnnounceOf(context)) {
+          SemanticsService.sendAnnouncement(
+            View.of(context),
+            'Every habit is checked off today.',
+            Directionality.of(context),
+          );
+        }
       });
     }
   }

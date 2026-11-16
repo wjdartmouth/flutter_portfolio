@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/providers.dart';
 import '../../../app/theme/app_colors.dart';
+import '../../../shared/widgets/focus_skeleton.dart';
 import '../../../shared/widgets/habit_visuals.dart';
 import '../domain/habit.dart';
 import '../domain/habit_stats.dart';
@@ -22,9 +23,8 @@ class HabitDetailScreen extends ConsumerWidget {
     final DateTime now = ref.watch(clockProvider)();
 
     return habitValue.when(
-      loading: () => const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      ),
+      loading: () =>
+          const Scaffold(body: SafeArea(child: HabitDetailSkeleton())),
       error: (Object error, StackTrace stackTrace) => Scaffold(
         appBar: AppBar(),
         body: const Center(child: Text('Could not load this habit.')),
@@ -33,7 +33,9 @@ class HabitDetailScreen extends ConsumerWidget {
         if (habit == null) {
           return Scaffold(
             appBar: AppBar(),
-            body: const Center(child: Text('This habit is no longer available.')),
+            body: const Center(
+              child: Text('This habit is no longer available.'),
+            ),
           );
         }
         return _HabitDetailBody(
@@ -100,7 +102,10 @@ class _HabitDetailBody extends StatelessWidget {
     final ThemeData theme = Theme.of(context);
     final ColorScheme scheme = theme.colorScheme;
     final Color accent = AppColors.accent(habit.accent, scheme.brightness);
-    final Color container = AppColors.accentContainer(habit.accent, scheme.brightness);
+    final Color container = AppColors.accentContainer(
+      habit.accent,
+      scheme.brightness,
+    );
     final HabitStats stats = HabitStats.from(habit, now: now);
 
     return Scaffold(
@@ -127,7 +132,11 @@ class _HabitDetailBody extends StatelessWidget {
                 child: SizedBox(
                   width: 64,
                   height: 64,
-                  child: Icon(HabitVisuals.icon(habit.icon), color: accent, size: 32),
+                  child: Icon(
+                    HabitVisuals.icon(habit.icon),
+                    color: accent,
+                    size: 32,
+                  ),
                 ),
               ),
               const SizedBox(width: 16),
@@ -140,7 +149,9 @@ class _HabitDetailBody extends StatelessWidget {
             const SizedBox(height: 16),
             Text(
               habit.note,
-              style: theme.textTheme.bodyLarge?.copyWith(color: scheme.onSurfaceVariant),
+              style: theme.textTheme.bodyLarge?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
             ),
           ],
           const SizedBox(height: 24),
@@ -149,7 +160,10 @@ class _HabitDetailBody extends StatelessWidget {
               Expanded(
                 child: _StatCard(
                   label: 'Current streak',
-                  child: StreakBadge(streak: stats.currentStreak, compact: false),
+                  child: StreakBadge(
+                    streak: stats.currentStreak,
+                    compact: false,
+                  ),
                 ),
               ),
               const SizedBox(width: 12),
@@ -187,11 +201,7 @@ class _HabitDetailBody extends StatelessWidget {
 }
 
 class _StatCard extends StatelessWidget {
-  const _StatCard({
-    required this.label,
-    this.value,
-    this.child,
-  });
+  const _StatCard({required this.label, this.value, this.child});
 
   final String label;
   final String? value;
@@ -219,8 +229,7 @@ class _StatCard extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             ?child,
-            if (value != null)
-              Text(value!, style: theme.textTheme.titleLarge),
+            if (value != null) Text(value!, style: theme.textTheme.titleLarge),
           ],
         ),
       ),

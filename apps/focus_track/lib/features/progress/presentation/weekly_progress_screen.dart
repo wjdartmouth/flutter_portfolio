@@ -5,6 +5,8 @@ import 'package:intl/intl.dart';
 import '../../../app/providers.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../shared/utils/calendar_date.dart';
+import '../../../shared/utils/motion.dart';
+import '../../../shared/widgets/focus_skeleton.dart';
 import '../../habits/domain/habit.dart';
 import '../../habits/presentation/habits_controller.dart';
 import '../domain/weekly_progress.dart';
@@ -14,12 +16,14 @@ class WeeklyProgressScreen extends ConsumerStatefulWidget {
   const WeeklyProgressScreen({super.key});
 
   @override
-  ConsumerState<WeeklyProgressScreen> createState() => _WeeklyProgressScreenState();
+  ConsumerState<WeeklyProgressScreen> createState() =>
+      _WeeklyProgressScreenState();
 }
 
 class _WeeklyProgressScreenState extends ConsumerState<WeeklyProgressScreen> {
   late DateTime _weekStart = CalendarDate.mondayOf(DateTime.now());
   bool _didInit = false;
+  int _direction = 0;
 
   void _ensureWeek(DateTime now) {
     if (_didInit) {
@@ -27,6 +31,23 @@ class _WeeklyProgressScreenState extends ConsumerState<WeeklyProgressScreen> {
     }
     _weekStart = CalendarDate.mondayOf(now);
     _didInit = true;
+  }
+
+  void _goPrevious() {
+    setState(() {
+      _direction = -1;
+      _weekStart = CalendarDate.addDays(_weekStart, -7);
+    });
+  }
+
+  void _goNext(DateTime currentWeek) {
+    if (!_weekStart.isBefore(currentWeek)) {
+      return;
+    }
+    setState(() {
+      _direction = 1;
+      _weekStart = CalendarDate.addDays(_weekStart, 7);
+    });
   }
 
   @override
@@ -39,10 +60,9 @@ class _WeeklyProgressScreenState extends ConsumerState<WeeklyProgressScreen> {
     return Scaffold(
       body: SafeArea(
         child: habits.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (Object error, StackTrace stackTrace) => const Center(
-            child: Text('Could not load weekly progress.'),
-          ),
+          loading: () => const WeeklyProgressSkeleton(),
+          error: (Object error, StackTrace stackTrace) =>
+              const Center(child: Text('Could not load weekly progress.')),
           data: (List<Habit> items) {
             final WeeklyProgress progress = WeeklyProgress.fromHabits(
               items,
@@ -52,13 +72,10 @@ class _WeeklyProgressScreenState extends ConsumerState<WeeklyProgressScreen> {
               habits: items,
               progress: progress,
               now: now,
-              onPrevious: () => setState(() {
-                _weekStart = CalendarDate.addDays(_weekStart, -7);
-              }),
+              direction: _direction,
+              onPrevious: _goPrevious,
               onNext: _weekStart.isBefore(currentWeek)
-                  ? () => setState(() {
-                        _weekStart = CalendarDate.addDays(_weekStart, 7);
-                      })
+                  ? () => _goNext(currentWeek)
                   : null,
             );
           },
@@ -73,6 +90,7 @@ class _WeeklyBody extends StatelessWidget {
     required this.habits,
     required this.progress,
     required this.now,
+    required this.direction,
     required this.onPrevious,
     required this.onNext,
   });
@@ -80,6 +98,7 @@ class _WeeklyBody extends StatelessWidget {
   final List<Habit> habits;
   final WeeklyProgress progress;
   final DateTime now;
+  final int direction;
   final VoidCallback onPrevious;
   final VoidCallback? onNext;
 
@@ -92,13 +111,15 @@ class _WeeklyBody extends StatelessWidget {
         '${rangeFormat.format(progress.weekStart)} – ${rangeFormat.format(progress.weekEnd)}';
     final double rate = progress.rateThrough(now);
     final int percent = (rate * 100).round();
-    final bool isCurrentWeek =
-        CalendarDate.isSameDay(progress.weekStart, CalendarDate.mondayOf(now));
+    final bool isCurrentWeek = CalendarDate.isSameDay(
+      progress.weekStart,
+      CalendarDate.mondayOf(now),
+    );
     final String rateLabel = habits.isEmpty
         ? 'Add a habit to see a week take shape.'
         : isCurrentWeek
-            ? '$percent% complete so far this week'
-            : '$percent% complete this week';
+        ? '$percent% complete so far this week'
+        : '$percent% complete this week';
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
@@ -115,12 +136,7 @@ class _WeeklyBody extends StatelessWidget {
         const SizedBox(height: 8),
         Row(
           children: <Widget>[
-            Expanded(
-              child: Text(
-                range,
-                style: theme.textTheme.headlineSmall,
-              ),
-            ),
+            Expanded(child: Text(range, style: theme.textTheme.headlineSmall)),
             IconButton(
               onPressed: onPrevious,
               tooltip: 'Previous week',
@@ -136,7 +152,9 @@ class _WeeklyBody extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           rateLabel,
-          style: theme.textTheme.bodyLarge?.copyWith(color: scheme.onSurfaceVariant),
+          style: theme.textTheme.bodyLarge?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
         ),
         const SizedBox(height: 24),
         if (habits.isEmpty)
@@ -154,17 +172,73 @@ class _WeeklyBody extends StatelessWidget {
               ),
             ),
           )
-        else ...<Widget>[
-          WeekBars(progress: progress, today: now),
-          const SizedBox(height: 28),
-          Text('By habit', style: theme.textTheme.titleLarge),
-          const SizedBox(height: 12),
-          for (final Habit habit in habits) ...<Widget>[
-            _HabitWeekRow(habit: habit, weekStart: progress.weekStart, now: now),
-            const SizedBox(height: 10),
-          ],
-        ],
+        else
+          _WeekSwitch(
+            weekStart: progress.weekStart,
+            direction: direction,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                WeekBars(progress: progress, today: now),
+                const SizedBox(height: 28),
+                Text('By habit', style: theme.textTheme.titleLarge),
+                const SizedBox(height: 12),
+                for (final Habit habit in habits) ...<Widget>[
+                  _HabitWeekRow(
+                    habit: habit,
+                    weekStart: progress.weekStart,
+                    now: now,
+                  ),
+                  const SizedBox(height: 10),
+                ],
+              ],
+            ),
+          ),
       ],
+    );
+  }
+}
+
+class _WeekSwitch extends StatelessWidget {
+  const _WeekSwitch({
+    required this.weekStart,
+    required this.direction,
+    required this.child,
+  });
+
+  final DateTime weekStart;
+  final int direction;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final Duration duration = AppMotion.duration(
+      context,
+      const Duration(milliseconds: 280),
+    );
+    final bool reduce = AppMotion.reduce(context) || duration == Duration.zero;
+    final double slide = direction < 0 ? -0.06 : 0.06;
+
+    return AnimatedSwitcher(
+      duration: duration,
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (Widget incoming, Animation<double> animation) {
+        if (reduce) {
+          return incoming;
+        }
+        return FadeTransition(
+          opacity: animation,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: Offset(slide, 0),
+              end: Offset.zero,
+            ).animate(animation),
+            child: incoming,
+          ),
+        );
+      },
+      child: KeyedSubtree(key: ValueKey<DateTime>(weekStart), child: child),
     );
   }
 }
@@ -245,10 +319,10 @@ class _Dot extends StatelessWidget {
     final String state = future
         ? 'upcoming'
         : !eligible
-            ? 'not started yet'
-            : completed
-                ? 'completed'
-                : 'missed';
+        ? 'not started yet'
+        : completed
+        ? 'completed'
+        : 'missed';
 
     return Semantics(
       label: '$day, $state',
@@ -258,11 +332,14 @@ class _Dot extends StatelessWidget {
             color: future || !eligible
                 ? empty.withValues(alpha: 0.5)
                 : completed
-                    ? color
-                    : empty,
+                ? color
+                : empty,
             shape: BoxShape.circle,
             border: CalendarDate.isSameDay(date, today)
-                ? Border.all(color: Theme.of(context).colorScheme.onSurface, width: 1.2)
+                ? Border.all(
+                    color: Theme.of(context).colorScheme.onSurface,
+                    width: 1.2,
+                  )
                 : null,
           ),
           child: const SizedBox(width: 14, height: 14),

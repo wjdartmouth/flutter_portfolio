@@ -8,7 +8,7 @@ A habit and study tracker.
 | **Window** | 10–30 November 2026 |
 | **Package** | `focus_track` |
 | **Org** | `com.jianwang.portfolio` |
-| **Status** | Core complete (10 November 2026); motion polish (12 November 2026) — screenshots in the February polish pass |
+| **Status** | Core complete (10 November 2026); motion polish (12 November 2026); edit preview, themed loading, and week transitions (16 November 2026) — screenshots in the February polish pass |
 | **Adds** | `flutter_animate`, custom motion, and a distinctive theme |
 | **Screens** | Today (habit list), habit detail, weekly progress, settings, and a real empty state |
 
@@ -30,10 +30,10 @@ FocusTrack is the first of five portfolio apps. It is built to look considered i
 ## What it shows in an interview
 
 - **Theme.** An explicit ink-and-paper ColorScheme and bundled Fraunces + Figtree type, not `ColorScheme.fromSeed(Colors.deepPurple)`. Light is warm paper; dark is ink. The user can pin system, light, or dark in Settings.
-- **Motion.** Checking off a habit fills a custom toggle, draws the check as a growing stroke, and releases a short spark burst. The today ring animates as completions change, and a soft halo plays when every habit is done. The today list staggers in on first load; detail routes fade and slide via `go_router`. All of this follows the system Reduce Motion setting.
+- **Motion.** Checking off a habit fills a custom toggle, draws the check as a growing stroke, and releases a short spark burst. The today ring animates as completions change, and a soft halo plays when every habit is done. The today list staggers in on first load; detail routes fade and slide via `go_router`. Paging weeks on This week slides the chart and habit rows. Loading uses a paper-and-ink skeleton instead of a generic spinner, and the create/edit form shows a live preview of the habit card. All of this follows the system Reduce Motion setting.
 - **Navigation and structure.** A `StatefulShellRoute` keeps Today / This week / Settings, with detail and edit pushed on the root navigator. Domain logic (streaks, weekly rates, eligibility) lives outside widgets.
 - **State.** Riverpod `AsyncNotifier`s talk to a repository. The first launch seeds five study-flavored habits so the UI is immediately demo-ready.
-- **Accessibility.** Semantic labels and checked state on the toggle, 48dp targets, contrast that does not rely on color alone (a check mark plus a streak badge), and Reduce Motion support so the UI still updates without animation.
+- **Accessibility.** Semantic labels and checked state on the toggle, 48dp targets, contrast that does not rely on color alone (a check mark plus a streak badge), a spoken announcement and haptic when the day is fully complete, and Reduce Motion support so the UI still updates without animation.
 
 ## Screens
 
@@ -43,7 +43,7 @@ FocusTrack is the first of five portfolio apps. It is built to look considered i
 4. **Settings** — system / light / dark, plus demo actions to remove all habits or restore the sample set.
 5. **Empty state** — a custom empty mark and a call to add the first habit, shown when the list is empty (use **Remove all habits** in Settings to see it after the first launch).
 
-You can also add and edit a habit (name, optional note, icon, and accent color).
+You can also add and edit a habit (name, optional note, icon, and accent color), with a live preview of the habit card as those choices change.
 
 ## Run
 
@@ -78,4 +78,4 @@ Streaks stay current if today or yesterday is complete, then count consecutive c
 
 ## Current status
 
-Core app, unit and widget tests, and light and dark golden tests for the empty state and habit card are in place. Motion now includes an animated today ring, a drawn check stroke, a day-complete celebration, and Reduce Motion support. Device screenshots still land under `docs/screenshots/focus_track/` during the February polish pass.
+Core app, unit and widget tests, and light and dark golden tests for the empty state, habit card, habit preview, and weekly bars are in place. Motion now includes an animated today ring, a drawn check stroke, a day-complete celebration, week paging transitions, themed loading skeletons, a live edit preview, and Reduce Motion support. Device screenshots still land under `docs/screenshots/focus_track/` during the February polish pass.
