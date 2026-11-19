@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/theme_controller.dart';
 import '../../habits/presentation/habits_controller.dart';
+import 'widgets/look_specimen.dart';
+import 'widgets/theme_mode_picker.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -42,45 +44,28 @@ class SettingsScreen extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 16),
-            Material(
-              color: scheme.surfaceContainerLowest,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20),
-                side: BorderSide(color: scheme.outlineVariant),
-              ),
-              child: RadioGroup<ThemeMode>(
-                groupValue: mode,
-                onChanged: (ThemeMode? value) {
-                  if (value != null) {
-                    ref.read(themeControllerProvider.notifier).setMode(value);
-                  }
-                },
-                child: const Column(
-                  children: <Widget>[
-                    RadioListTile<ThemeMode>(
-                      value: ThemeMode.system,
-                      title: Text('System'),
-                      subtitle: Text('Match the device setting'),
-                    ),
-                    RadioListTile<ThemeMode>(
-                      value: ThemeMode.light,
-                      title: Text('Light'),
-                      subtitle: Text('Warm paper'),
-                    ),
-                    RadioListTile<ThemeMode>(
-                      value: ThemeMode.dark,
-                      title: Text('Dark'),
-                      subtitle: Text('Ink'),
-                    ),
-                  ],
-                ),
+            ThemeModePicker(
+              value: mode,
+              onChanged: (ThemeMode value) {
+                ref.read(themeControllerProvider.notifier).setMode(value);
+              },
+            ),
+            const SizedBox(height: 36),
+            Text('The look', style: theme.textTheme.headlineSmall),
+            const SizedBox(height: 8),
+            Text(
+              'The typography and accent colors used throughout FocusTrack.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
               ),
             ),
+            const SizedBox(height: 16),
+            const LookSpecimen(),
             const SizedBox(height: 36),
             Text('Motion', style: theme.textTheme.headlineSmall),
             const SizedBox(height: 8),
             Text(
-              'Check-off, list, chart, and route motion follows your system Reduce Motion setting. When it is on, the UI still updates, just without animation.',
+              'Check-off, list, chart, route, and theme motion follows your system Reduce Motion setting. When it is on, the UI still updates, just without animation.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: scheme.onSurfaceVariant,
               ),

@@ -124,24 +124,39 @@ class _HabitDetailBody extends StatelessWidget {
         children: <Widget>[
           Row(
             children: <Widget>[
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: container,
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: SizedBox(
-                  width: 64,
-                  height: 64,
-                  child: Icon(
-                    HabitVisuals.icon(habit.icon),
-                    color: accent,
-                    size: 32,
+              Hero(
+                tag: 'habit-icon-${habit.id}',
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: container,
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: SizedBox(
+                      width: 64,
+                      height: 64,
+                      child: Icon(
+                        HabitVisuals.icon(habit.icon),
+                        color: accent,
+                        size: 32,
+                      ),
+                    ),
                   ),
                 ),
               ),
               const SizedBox(width: 16),
               Expanded(
-                child: Text(habit.name, style: theme.textTheme.headlineMedium),
+                child: Hero(
+                  tag: 'habit-name-${habit.id}',
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: Text(
+                      habit.name,
+                      style: theme.textTheme.headlineMedium,
+                    ),
+                  ),
+                ),
               ),
             ],
           ),

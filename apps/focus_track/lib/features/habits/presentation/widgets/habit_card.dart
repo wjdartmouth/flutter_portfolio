@@ -52,18 +52,24 @@ class HabitCard extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
             child: Row(
               children: <Widget>[
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: container,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: SizedBox(
-                    width: 48,
-                    height: 48,
-                    child: Icon(
-                      HabitVisuals.icon(habit.icon),
-                      color: accent,
-                      size: 24,
+                Hero(
+                  tag: 'habit-icon-${habit.id}',
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: container,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: Icon(
+                          HabitVisuals.icon(habit.icon),
+                          color: accent,
+                          size: 24,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -72,13 +78,19 @@ class HabitCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Text(
-                        habit.name,
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontSize: 20,
+                      Hero(
+                        tag: 'habit-name-${habit.id}',
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: Text(
+                            habit.name,
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              fontSize: 20,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                       ),
                       const SizedBox(height: 6),
                       StreakBadge(streak: stats.currentStreak),

@@ -29,10 +29,17 @@ class _FocusTrackAppState extends ConsumerState<FocusTrackApp> {
 
   @override
   Widget build(BuildContext context) {
-    final ThemeMode mode = ref.watch(themeControllerProvider).maybeWhen(
+    final ThemeMode mode = ref
+        .watch(themeControllerProvider)
+        .maybeWhen(
           data: (ThemeMode value) => value,
           orElse: () => ThemeMode.system,
         );
+    final bool reduceMotion = WidgetsBinding
+        .instance
+        .platformDispatcher
+        .accessibilityFeatures
+        .disableAnimations;
 
     return MaterialApp.router(
       title: 'FocusTrack',
@@ -40,6 +47,10 @@ class _FocusTrackAppState extends ConsumerState<FocusTrackApp> {
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       themeMode: mode,
+      themeAnimationDuration: reduceMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 450),
+      themeAnimationCurve: Curves.easeInOutCubic,
       routerConfig: _router,
     );
   }
