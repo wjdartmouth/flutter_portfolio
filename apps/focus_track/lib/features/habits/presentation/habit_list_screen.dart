@@ -60,6 +60,13 @@ class _HabitListScreenState extends ConsumerState<HabitListScreen> {
             onToggle: (Habit habit) => ref
                 .read(habitsControllerProvider.notifier)
                 .toggleCompleted(habit.id, day: now),
+            onReorder: (int oldIndex, int newIndex) {
+              ref
+                  .read(habitsControllerProvider.notifier)
+                  .reorder(oldIndex, newIndex);
+            },
+            onDelete: (Habit habit, int index) =>
+                _deleteWithUndo(context, ref, habit, index),
           ),
         ),
       ),
@@ -75,6 +82,33 @@ class _HabitListScreenState extends ConsumerState<HabitListScreen> {
       ),
     );
   }
+
+  void _deleteWithUndo(
+    BuildContext context,
+    WidgetRef ref,
+    Habit habit,
+    int index,
+  ) {
+    final HabitsController controller = ref.read(
+      habitsControllerProvider.notifier,
+    );
+    // State updates before the first await, so the dismissed row leaves the
+    // tree in this turn.
+    controller.deleteHabit(habit.id);
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        content: Text('${habit.name} deleted.'),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () => controller.restoreHabit(habit, index: index),
+        ),
+      ),
+    );
+  }
 }
 
 class _HabitListBody extends StatefulWidget {
@@ -85,6 +119,8 @@ class _HabitListBody extends StatefulWidget {
     required this.onAdd,
     required this.onOpen,
     required this.onToggle,
+    required this.onReorder,
+    required this.onDelete,
   });
 
   final List<Habit> habits;
@@ -93,6 +129,8 @@ class _HabitListBody extends StatefulWidget {
   final VoidCallback onAdd;
   final ValueChanged<Habit> onOpen;
   final ValueChanged<Habit> onToggle;
+  final void Function(int oldIndex, int newIndex) onReorder;
+  final void Function(Habit habit, int index) onDelete;
 
   @override
   State<_HabitListBody> createState() => _HabitListBodyState();
@@ -182,31 +220,59 @@ class _HabitListBodyState extends State<_HabitListBody> {
         else
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
-            sliver: SliverList.separated(
+            sliver: SliverReorderableList(
               itemCount: widget.habits.length,
-              separatorBuilder: (BuildContext context, int index) =>
-                  const SizedBox(height: 12),
+              onReorder: widget.onReorder,
+              proxyDecorator: _habitDragProxy,
+              findChildIndexCallback: (Key key) {
+                if (key is! ValueKey<String>) {
+                  return null;
+                }
+                final int index = widget.habits.indexWhere(
+                  (Habit habit) => habit.id == key.value,
+                );
+                return index < 0 ? null : index;
+              },
               itemBuilder: (BuildContext context, int index) {
                 final Habit habit = widget.habits[index];
-                final Widget card = HabitCard(
+                final bool reduce = AppMotion.reduce(context);
+                Widget card = HabitCard(
                   habit: habit,
                   stats: HabitStats.from(habit, now: today),
                   onToggleToday: () => widget.onToggle(habit),
                   onOpen: () => widget.onOpen(habit),
+                  leading: _ReorderHandle(index: index),
                 );
-                if (!widget.playEntrance) {
-                  return card;
+                if (widget.playEntrance) {
+                  card = card
+                      .animate()
+                      .fadeIn(duration: 400.ms, delay: (40 * index).ms)
+                      .slideY(
+                        begin: 0.08,
+                        end: 0,
+                        duration: 500.ms,
+                        delay: (40 * index).ms,
+                        curve: Curves.easeOutCubic,
+                      );
                 }
-                return card
-                    .animate()
-                    .fadeIn(duration: 400.ms, delay: (40 * index).ms)
-                    .slideY(
-                      begin: 0.08,
-                      end: 0,
-                      duration: 500.ms,
-                      delay: (40 * index).ms,
-                      curve: Curves.easeOutCubic,
-                    );
+                return Padding(
+                  key: ValueKey<String>(habit.id),
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Dismissible(
+                    key: ValueKey<String>('dismiss-${habit.id}'),
+                    direction: DismissDirection.endToStart,
+                    movementDuration: AppMotion.duration(
+                      context,
+                      const Duration(milliseconds: 200),
+                    ),
+                    resizeDuration: reduce
+                        ? null
+                        : const Duration(milliseconds: 280),
+                    background: const _DeleteBackdrop(),
+                    onDismissed: (_) => widget.onDelete(habit, index),
+                    child: card,
+                  ),
+                );
               },
             ),
           ),
@@ -317,6 +383,97 @@ class _ErrorView extends StatelessWidget {
             const SizedBox(height: 16),
             FilledButton(onPressed: onRetry, child: const Text('Try again')),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+Widget _habitDragProxy(Widget child, int index, Animation<double> animation) {
+  return AnimatedBuilder(
+    animation: animation,
+    builder: (BuildContext context, Widget? child) {
+      final ColorScheme scheme = Theme.of(context).colorScheme;
+      final bool reduce = AppMotion.reduce(context);
+      final double elevation = reduce
+          ? 0
+          : 6 * Curves.easeOutCubic.transform(animation.value);
+      return Material(
+        elevation: elevation,
+        color: scheme.surfaceContainerLowest,
+        shadowColor: scheme.shadow.withValues(alpha: 0.28),
+        borderRadius: BorderRadius.circular(20),
+        child: child,
+      );
+    },
+    child: child,
+  );
+}
+
+class _ReorderHandle extends StatelessWidget {
+  const _ReorderHandle({required this.index});
+
+  final int index;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return ReorderableDragStartListener(
+      index: index,
+      child: Tooltip(
+        message: 'Reorder habit',
+        excludeFromSemantics: true,
+        child: Semantics(
+          button: true,
+          label: 'Reorder habit',
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: Center(
+              child: Icon(
+                Icons.drag_handle_rounded,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DeleteBackdrop extends StatelessWidget {
+  const _DeleteBackdrop();
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: scheme.errorContainer,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(
+                Icons.delete_outline_rounded,
+                color: scheme.onErrorContainer,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Delete',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: scheme.onErrorContainer,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

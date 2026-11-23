@@ -32,6 +32,15 @@ class Habit {
   bool isEligibleOn(DateTime day) =>
       !CalendarDate.of(createdAt).isAfter(CalendarDate.of(day));
 
+  /// A completion can be edited on an eligible day that is not in the future.
+  bool canToggleOn(DateTime day, {required DateTime today}) {
+    final DateTime date = CalendarDate.of(day);
+    if (CalendarDate.isAfterDay(date, today)) {
+      return false;
+    }
+    return isEligibleOn(date);
+  }
+
   int currentStreak({DateTime? now}) =>
       StreakCalculator.current(completionDays, now: now);
 
@@ -112,12 +121,12 @@ class Habit {
 
   @override
   int get hashCode => Object.hash(
-        id,
-        name,
-        note,
-        icon,
-        accent,
-        CalendarDate.toKey(createdAt),
-        Object.hashAll(completionDays.map(CalendarDate.toKey).toList()..sort()),
-      );
+    id,
+    name,
+    note,
+    icon,
+    accent,
+    CalendarDate.toKey(createdAt),
+    Object.hashAll(completionDays.map(CalendarDate.toKey).toList()..sort()),
+  );
 }

@@ -8,7 +8,7 @@ This schedule matches the locked plan from 10 November 2026. Update this file wh
 
 Habit and study tracker. Pillar: polished UI, theming, and animation.
 
-**Status:** Core complete, 10 November 2026. Motion and accessibility polish landed 12 November 2026. A live edit preview, themed loading skeletons, and animated week paging landed 16 November 2026. A visual theme picker, typography specimen, animated theme changes, and habit-to-detail heroes landed 19 November 2026. Screenshots remain for the February polish pass.
+**Status:** Core complete, 10 November 2026. Motion and accessibility polish landed 12 November 2026. A live edit preview, themed loading skeletons, and animated week paging landed 16 November 2026. A visual theme picker, typography specimen, animated theme changes, and habit-to-detail heroes landed 19 November 2026. Drag-to-reorder, swipe-to-delete with undo, and a tappable 28-day history landed 23 November 2026. Screenshots remain for the February polish pass.
 
 - Shared visual language (typography, spacing, light and dark Material 3 themes)
 - Daily habit list with streaks and a check-off animation
@@ -17,6 +17,7 @@ Habit and study tracker. Pillar: polished UI, theming, and animation.
 - Animated today ring, a drawn check-off stroke, a short celebration when the day is complete, and respect for system Reduce Motion
 - Live habit preview on create and edit, themed loading skeletons, and a slide transition when paging weeks
 - Visual theme previews in Settings, a typography and accent specimen, animated theme changes, and heroes from the habit list into detail
+- Drag-to-reorder on Today, swipe-to-delete with undo, and a tappable 28-day history that corrects a check-off. All three follow system Reduce Motion
 - About five screens. Out of scope: accounts, cloud sync, social features
 
 ## Phase 2 — Recall (1–14 Dec 2026)

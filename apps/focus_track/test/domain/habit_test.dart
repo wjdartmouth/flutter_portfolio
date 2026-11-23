@@ -29,12 +29,20 @@ void main() {
     expect(habit.isEligibleOn(DateTime(2026, 10, 1)), isTrue);
   });
 
+  test('canToggleOn ignores future days and days before creation', () {
+    final DateTime today = DateTime(2026, 11, 10);
+    expect(habit.canToggleOn(DateTime(2026, 11, 11), today: today), isFalse);
+    expect(habit.canToggleOn(DateTime(2026, 9, 30), today: today), isFalse);
+    expect(habit.canToggleOn(DateTime(2026, 10, 1), today: today), isTrue);
+    expect(habit.canToggleOn(today, today: today), isTrue);
+  });
+
   test('json round-trips date keys and enums', () {
     final Habit restored = Habit.fromJson(habit.toJson());
     expect(restored, habit);
-    expect(
-      restored.completionDays.map(CalendarDate.toKey).toSet(),
-      <String>{'2026-11-09', '2026-11-10'},
-    );
+    expect(restored.completionDays.map(CalendarDate.toKey).toSet(), <String>{
+      '2026-11-09',
+      '2026-11-10',
+    });
   });
 }

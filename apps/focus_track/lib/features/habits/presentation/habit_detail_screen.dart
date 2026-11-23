@@ -43,6 +43,11 @@ class HabitDetailScreen extends ConsumerWidget {
           now: now,
           onEdit: () => context.push('/habits/${habit.id}/edit'),
           onDelete: () => _confirmDelete(context, ref, habit),
+          onToggleDay: (DateTime day) {
+            ref
+                .read(habitsControllerProvider.notifier)
+                .toggleCompleted(habit.id, day: day);
+          },
         );
       },
     );
@@ -90,12 +95,14 @@ class _HabitDetailBody extends StatelessWidget {
     required this.now,
     required this.onEdit,
     required this.onDelete,
+    required this.onToggleDay,
   });
 
   final Habit habit;
   final DateTime now;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final ValueChanged<DateTime> onToggleDay;
 
   @override
   Widget build(BuildContext context) {
@@ -201,8 +208,20 @@ class _HabitDetailBody extends StatelessWidget {
           ),
           const SizedBox(height: 28),
           Text('Last 28 days', style: theme.textTheme.titleLarge),
+          const SizedBox(height: 4),
+          Text(
+            'Tap a past day or today to correct a check-off.',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
           const SizedBox(height: 12),
-          DayGrid(habit: habit, now: now, color: accent),
+          DayGrid(
+            habit: habit,
+            now: now,
+            color: accent,
+            onToggleDay: onToggleDay,
+          ),
           const SizedBox(height: 32),
           OutlinedButton(
             onPressed: onDelete,

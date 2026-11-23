@@ -21,19 +21,72 @@ class HabitsController extends AsyncNotifier<List<Habit>> {
     return _repository.load(now: _now);
   }
 
+  /// Habits already in memory. Null only before the first load resolves.
+  List<Habit>? get _loaded => state.asData?.value;
+
   Future<void> _commit(List<Habit> next) async {
     state = AsyncData<List<Habit>>(next);
     await _repository.save(next);
   }
 
-  Future<void> toggleCompleted(String id, {DateTime? day}) async {
-    final List<Habit> current = await future;
+  /// Runs [apply] against the in-memory list without awaiting first, so a
+  /// dismiss handler can drop the row before the next frame. Falls back to
+  /// the load future only when nothing is in memory yet. A null result skips
+  /// the save.
+  Future<void> _edit(List<Habit>? Function(List<Habit> current) apply) {
+    final List<Habit>? loaded = _loaded;
+    if (loaded == null) {
+      return future.then((List<Habit> habits) {
+        final List<Habit>? next = apply(List<Habit>.of(habits));
+        if (next == null) {
+          return Future<void>.value();
+        }
+        return _commit(next);
+      });
+    }
+    final List<Habit>? next = apply(List<Habit>.of(loaded));
+    if (next == null) {
+      return Future<void>.value();
+    }
+    return _commit(next);
+  }
+
+  Future<void> toggleCompleted(String id, {DateTime? day}) {
     final DateTime date = CalendarDate.of(day ?? _now);
-    final List<Habit> next = <Habit>[
-      for (final Habit habit in current)
-        if (habit.id == id) habit.toggleDay(date) else habit,
-    ];
-    await _commit(next);
+    final DateTime today = CalendarDate.today(_now);
+    return _edit((List<Habit> current) {
+      var changed = false;
+      final List<Habit> next = <Habit>[];
+      for (final Habit habit in current) {
+        if (habit.id == id && habit.canToggleOn(date, today: today)) {
+          next.add(habit.toggleDay(date));
+          changed = true;
+        } else {
+          next.add(habit);
+        }
+      }
+      return changed ? next : null;
+    });
+  }
+
+  /// Applies Flutter's reorder index: when an item moves down, [newIndex]
+  /// points at the slot after removal, so it is shifted back by one.
+  Future<void> reorder(int oldIndex, int newIndex) {
+    return _edit((List<Habit> current) {
+      if (oldIndex < 0 || oldIndex >= current.length) {
+        return null;
+      }
+      var target = newIndex;
+      if (oldIndex < target) {
+        target -= 1;
+      }
+      if (target < 0 || target >= current.length || target == oldIndex) {
+        return null;
+      }
+      final Habit moved = current.removeAt(oldIndex);
+      current.insert(target, moved);
+      return current;
+    });
   }
 
   Future<Habit> addHabit({
@@ -64,9 +117,26 @@ class HabitsController extends AsyncNotifier<List<Habit>> {
     await _commit(next);
   }
 
-  Future<void> deleteHabit(String id) async {
-    final List<Habit> current = await future;
-    await _commit(current.where((Habit habit) => habit.id != id).toList());
+  Future<void> deleteHabit(String id) {
+    return _edit((List<Habit> current) {
+      final List<Habit> next = current
+          .where((Habit habit) => habit.id != id)
+          .toList();
+      return next.length == current.length ? null : next;
+    });
+  }
+
+  /// Puts [habit] back into the list, including its completion history.
+  ///
+  /// [index] is clamped to the list. Omit it to append. A habit with the same
+  /// id is replaced so undo cannot create a duplicate.
+  Future<void> restoreHabit(Habit habit, {int? index}) {
+    return _edit((List<Habit> current) {
+      current.removeWhere((Habit item) => item.id == habit.id);
+      final int insertAt = (index ?? current.length).clamp(0, current.length);
+      current.insert(insertAt, habit);
+      return current;
+    });
   }
 
   Future<void> clearAll() async {
