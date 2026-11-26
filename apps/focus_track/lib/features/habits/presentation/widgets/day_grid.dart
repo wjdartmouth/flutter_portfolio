@@ -5,7 +5,10 @@ import '../../../../shared/utils/calendar_date.dart';
 import '../../../../shared/utils/motion.dart';
 import '../../domain/habit.dart';
 
-/// A 28-day contribution grid used on the habit detail screen.
+/// A four-week contribution grid used on the habit detail screen.
+///
+/// The window is Monday–Sunday and ends on the Sunday of the week that
+/// contains [now], so the rest of the current week stays visible as upcoming.
 class DayGrid extends StatelessWidget {
   const DayGrid({
     super.key,
@@ -20,20 +23,30 @@ class DayGrid extends StatelessWidget {
   final DateTime now;
   final Color color;
   final ValueChanged<DateTime>? onToggleDay;
+
+  /// Cell count. The default, 28, is four Monday–Sunday weeks ending this
+  /// Sunday. A shorter multiple of 7 still ends on that Sunday.
   final int days;
 
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final DateTime today = CalendarDate.today(now);
-    final DateTime start = CalendarDate.addDays(today, -(days - 1));
+    final DateTime start = CalendarDate.addDays(
+      CalendarDate.fourWeekGridStart(today),
+      28 - days,
+    );
     final DateFormat format = DateFormat.MMMd();
+    final String historyLabel = days == 28
+        ? 'Completion history for four weeks ending this Sunday'
+        : 'Completion history for $days days ending this Sunday';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Semantics(
-          label: 'Completion history for the last $days days',
+          container: true,
+          label: historyLabel,
           explicitChildNodes: true,
           child: GridView.builder(
             shrinkWrap: true,

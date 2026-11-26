@@ -68,7 +68,7 @@ void main() {
     await tester.tap(find.text('Morning reading'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Last 28 days'), findsOneWidget);
+    expect(find.text('Four weeks'), findsOneWidget);
     expect(find.text('Current streak'), findsOneWidget);
     expect(find.text('Best streak'), findsOneWidget);
   });

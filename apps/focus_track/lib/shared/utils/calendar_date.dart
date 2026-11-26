@@ -26,8 +26,22 @@ abstract final class CalendarDate {
   /// Monday as the start of the week, matching a typical planning week in Japan.
   static DateTime mondayOf(DateTime date) {
     final DateTime day = of(date);
-    return DateTime(day.year, day.month, day.day - (day.weekday - DateTime.monday));
+    return DateTime(
+      day.year,
+      day.month,
+      day.day - (day.weekday - DateTime.monday),
+    );
   }
+
+  /// Sunday that closes the Monday-start week containing [date].
+  static DateTime sundayOf(DateTime date) => addDays(mondayOf(date), 6);
+
+  /// Monday that opens a four-week grid ending on [sundayOf] for [date].
+  ///
+  /// The window is 28 days: four Monday–Sunday weeks. Tuesday 10 November
+  /// 2026 starts on Monday 19 October and runs through Sunday 15 November.
+  static DateTime fourWeekGridStart(DateTime date) =>
+      addDays(mondayOf(date), -21);
 
   static String toKey(DateTime date) {
     final DateTime day = of(date);

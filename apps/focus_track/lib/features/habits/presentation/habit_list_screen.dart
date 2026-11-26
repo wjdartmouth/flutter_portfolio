@@ -16,6 +16,7 @@ import '../domain/habit_stats.dart';
 import 'habits_controller.dart';
 import 'widgets/empty_habits.dart';
 import 'widgets/habit_card.dart';
+import 'widgets/habit_deleted_snackbar.dart';
 
 class HabitListScreen extends ConsumerStatefulWidget {
   const HabitListScreen({super.key});
@@ -95,18 +96,11 @@ class _HabitListScreenState extends ConsumerState<HabitListScreen> {
     // State updates before the first await, so the dismissed row leaves the
     // tree in this turn.
     controller.deleteHabit(habit.id);
-    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-        content: Text('${habit.name} deleted.'),
-        action: SnackBarAction(
-          label: 'Undo',
-          onPressed: () => controller.restoreHabit(habit, index: index),
-        ),
-      ),
+    showHabitDeletedSnackBar(
+      ScaffoldMessenger.of(context),
+      controller: controller,
+      habit: habit,
+      index: index,
     );
   }
 }

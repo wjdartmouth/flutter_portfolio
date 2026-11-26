@@ -10,6 +10,7 @@ import '../domain/habit.dart';
 import '../domain/habit_stats.dart';
 import 'habits_controller.dart';
 import 'widgets/day_grid.dart';
+import 'widgets/habit_deleted_snackbar.dart';
 import 'widgets/streak_badge.dart';
 
 class HabitDetailScreen extends ConsumerWidget {
@@ -82,10 +83,26 @@ class HabitDetailScreen extends ConsumerWidget {
     if (confirmed != true || !context.mounted) {
       return;
     }
-    await ref.read(habitsControllerProvider.notifier).deleteHabit(habit.id);
+    final HabitsController controller = ref.read(
+      habitsControllerProvider.notifier,
+    );
+    final List<Habit> current =
+        ref.read(habitsControllerProvider).asData?.value ?? const <Habit>[];
+    final int index = current.indexWhere((Habit item) => item.id == habit.id);
+    final Habit removed = index >= 0 ? current[index] : habit;
+    // Captured before pop so Undo still has a messenger after this route
+    // leaves, including when the user has already moved on.
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    controller.deleteHabit(removed.id);
     if (context.mounted) {
       context.pop();
     }
+    showHabitDeletedSnackBar(
+      messenger,
+      controller: controller,
+      habit: removed,
+      index: index < 0 ? null : index,
+    );
   }
 }
 
@@ -207,10 +224,10 @@ class _HabitDetailBody extends StatelessWidget {
                 : 'Completed ${stats.completedThisWeek} days so far',
           ),
           const SizedBox(height: 28),
-          Text('Last 28 days', style: theme.textTheme.titleLarge),
+          Text('Four weeks', style: theme.textTheme.titleLarge),
           const SizedBox(height: 4),
           Text(
-            'Tap a past day or today to correct a check-off.',
+            'Tap a past day or today to correct a check-off. The rest of this week is upcoming.',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: scheme.onSurfaceVariant,
             ),

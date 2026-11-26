@@ -54,7 +54,15 @@ void main() {
     await settle(tester);
 
     expect(
-      find.text('Tap a past day or today to correct a check-off.'),
+      find.text(
+        'Tap a past day or today to correct a check-off. The rest of this week is upcoming.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel(
+        'Completion history for four weeks ending this Sunday',
+      ),
       findsOneWidget,
     );
     expect(find.text('1 day streak'), findsOneWidget);
@@ -99,6 +107,11 @@ void main() {
           .isButton,
       isFalse,
     );
+    expect(
+      find.byKey(const ValueKey<String>('day-2026-10-19')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey<String>('day-2026-10-14')), findsNothing);
     expect(find.bySemanticsLabel('Oct 20, not started yet'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey<String>('day-2026-10-20')));
@@ -108,6 +121,29 @@ void main() {
     expect(
       (await repository.load()).single.isCompletedOn(DateTime(2026, 10, 20)),
       isFalse,
+    );
+
+    for (var day = 11; day <= 15; day++) {
+      final String key = 'day-2026-11-${day.toString().padLeft(2, '0')}';
+      expect(
+        tester
+            .getSemantics(find.byKey(ValueKey<String>(key)))
+            .flagsCollection
+            .isButton,
+        isFalse,
+      );
+      expect(find.bySemanticsLabel('Nov $day, upcoming'), findsOneWidget);
+      await tester.tap(find.byKey(ValueKey<String>(key)));
+    }
+    await settle(tester);
+    expect(find.text('1 day streak'), findsOneWidget);
+    expect(
+      (await repository.load()).single.completionDays,
+      labNotes.completionDays,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('day-2026-11-15')),
+      findsOneWidget,
     );
 
     var toggled = false;
