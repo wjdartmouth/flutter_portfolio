@@ -25,7 +25,7 @@ void main() {
   );
 
   Future<void> pumpGrid(WidgetTester tester, {required ThemeData theme}) async {
-    await tester.binding.setSurfaceSize(const Size(390, 320));
+    await tester.binding.setSurfaceSize(const Size(390, 420));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     await tester.pumpWidget(
