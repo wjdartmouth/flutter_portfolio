@@ -26,11 +26,15 @@ Habit and study tracker. Pillar: polished UI, theming, and animation.
 
 Spaced-repetition flashcards. Pillar: state management, navigation, and forms.
 
-- Decks and cards CRUD
-- Review session with a simple spaced-repetition schedule
-- Session summary, stats, and a deep link into a deck
-- Riverpod model kept out of widgets; form validation
-- About five screens. Out of scope: accounts, shared decks, AI-generated cards
+**Status:** Started 3 December 2026. This pass landed the core, and the phase is not complete.
+
+- Deck list with a real empty state, deck detail, and create / edit / delete for decks and cards
+- Validated forms: deck name required, card front and back required, field errors clear as the text becomes valid
+- A review sitting on a documented day-sized SM-2 schedule, then a session summary
+- Stats (due today, reviews, Monday-start week, retention) and a `go_router` deep link at `/decks/:id`
+- SharedPreferences for the library and theme mode. Three sample decks ship on first launch and can be deleted
+- Unit and widget tests, and a path-filtered GitHub Actions workflow. No golden tests
+- About five screens. Out of scope: accounts, shared decks, AI-generated cards. Still ahead in this window: polish only. Screenshots stay in the February pass
 
 ## Phase 3 — FieldNotes (15 Dec 2026 – 4 Jan 2027)
 

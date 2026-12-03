@@ -1,0 +1,244 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../shared/widgets/status_views.dart';
+import '../domain/flashcard.dart';
+import '../domain/library_snapshot.dart';
+import '../domain/validation.dart';
+import 'library_controller.dart';
+
+class CardFormScreen extends ConsumerStatefulWidget {
+  const CardFormScreen({super.key, required this.deckId, this.cardId});
+
+  final String deckId;
+  final String? cardId;
+
+  @override
+  ConsumerState<CardFormScreen> createState() => _CardFormScreenState();
+}
+
+class _CardFormScreenState extends ConsumerState<CardFormScreen> {
+  final TextEditingController _front = TextEditingController();
+  final TextEditingController _back = TextEditingController();
+  bool _hydrated = false;
+  bool _submitted = false;
+  bool _saving = false;
+  String? _frontError;
+  String? _backError;
+
+  bool get _isEditing => widget.cardId != null;
+
+  @override
+  void dispose() {
+    _front.dispose();
+    _back.dispose();
+    super.dispose();
+  }
+
+  void _hydrate(LibrarySnapshot library) {
+    if (_hydrated || widget.cardId == null) {
+      _hydrated = true;
+      return;
+    }
+    final Flashcard? card = library.card(widget.cardId!);
+    if (card == null) {
+      return;
+    }
+    _front.text = card.front;
+    _back.text = card.back;
+    _hydrated = true;
+  }
+
+  void _revalidate() {
+    if (!_submitted) {
+      return;
+    }
+    setState(() {
+      _frontError = CardText.validateFront(_front.text);
+      _backError = CardText.validateBack(_back.text);
+    });
+  }
+
+  Future<void> _save() async {
+    final String? frontError = CardText.validateFront(_front.text);
+    final String? backError = CardText.validateBack(_back.text);
+    setState(() {
+      _submitted = true;
+      _frontError = frontError;
+      _backError = backError;
+    });
+    if (frontError != null || backError != null || _saving) {
+      return;
+    }
+    setState(() => _saving = true);
+    final LibraryController controller = ref.read(
+      libraryControllerProvider.notifier,
+    );
+    try {
+      if (_isEditing) {
+        final Flashcard? existing = ref
+            .read(libraryControllerProvider)
+            .asData
+            ?.value
+            .card(widget.cardId!);
+        if (existing == null) {
+          return;
+        }
+        await controller.updateCard(
+          existing.copyWith(front: _front.text.trim(), back: _back.text.trim()),
+        );
+      } else {
+        await controller.createCard(
+          deckId: widget.deckId,
+          front: _front.text,
+          back: _back.text,
+        );
+      }
+      if (mounted) {
+        context.pop();
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save the card.')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
+    }
+  }
+
+  Future<void> _delete() async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          title: const Text('Delete this card?'),
+          content: const Text('This removes the card from the deck.'),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Delete'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || widget.cardId == null) {
+      return;
+    }
+    await ref.read(libraryControllerProvider.notifier).deleteCard(widget.cardId!);
+    if (mounted) {
+      context.pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AsyncValue<LibrarySnapshot> library = ref.watch(
+      libraryControllerProvider,
+    );
+    return library.when(
+      loading: () => const Scaffold(body: LoadingView(label: 'Loading card')),
+      error: (Object error, StackTrace stackTrace) {
+        return Scaffold(
+          appBar: AppBar(title: const Text('Card')),
+          body: ErrorView(
+            message: 'Could not load your decks.',
+            onRetry: () => ref.invalidate(libraryControllerProvider),
+          ),
+        );
+      },
+      data: (LibrarySnapshot snapshot) {
+        if (snapshot.deck(widget.deckId) == null) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('Card')),
+            body: MessageView(
+              title: 'Deck not found',
+              body: 'That link does not match a deck on this device.',
+              actionLabel: 'Back to decks',
+              onAction: () => context.go('/'),
+            ),
+          );
+        }
+        if (_isEditing && snapshot.card(widget.cardId!) == null) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('Card')),
+            body: MessageView(
+              title: 'Card not found',
+              body: 'That card is no longer in this deck.',
+              actionLabel: 'Back',
+              onAction: () => context.pop(),
+            ),
+          );
+        }
+        _hydrate(snapshot);
+        return _form(context);
+      },
+    );
+  }
+
+  Widget _form(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: Text(_isEditing ? 'Edit card' : 'New card')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+        children: <Widget>[
+          TextField(
+            key: const Key('card-front'),
+            controller: _front,
+            textCapitalization: TextCapitalization.sentences,
+            minLines: 2,
+            maxLines: 6,
+            decoration: InputDecoration(
+              labelText: 'Front',
+              hintText: 'Prompt',
+              errorText: _frontError,
+              alignLabelWithHint: true,
+            ),
+            onChanged: (String value) => _revalidate(),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            key: const Key('card-back'),
+            controller: _back,
+            textCapitalization: TextCapitalization.sentences,
+            minLines: 2,
+            maxLines: 8,
+            decoration: InputDecoration(
+              labelText: 'Back',
+              hintText: 'Answer',
+              errorText: _backError,
+              alignLabelWithHint: true,
+            ),
+            onChanged: (String value) => _revalidate(),
+          ),
+          const SizedBox(height: 28),
+          FilledButton(
+            key: const Key('save-card'),
+            onPressed: _saving ? null : _save,
+            child: Text(_isEditing ? 'Save changes' : 'Save card'),
+          ),
+          if (_isEditing) ...<Widget>[
+            const SizedBox(height: 12),
+            TextButton(
+              onPressed: _saving ? null : _delete,
+              style: TextButton.styleFrom(
+                foregroundColor: theme.colorScheme.error,
+              ),
+              child: const Text('Delete card'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

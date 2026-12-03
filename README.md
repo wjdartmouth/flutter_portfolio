@@ -23,7 +23,7 @@ A sibling native portfolio lives at [wjdartmouth/mobile-dev-portfolio](https://g
 | **方針** | デモ止まりではなく、永続化・ネットワーキング・通知・アクセシビリティ・テスト／CI まで段階的に厚くする |
 | **ロードマップ** | 詳細は [ROADMAP.md](ROADMAP.md)（2026年11月 → 2027年2月） |
 
-このリポジトリは 2026年11月10日に計画とフォルダ構成で初期化しています。FocusTrack のコア実装は同日に入り、2026年11月12日にモーションとアクセシビリティの磨き、2026年11月16日に編集プレビュー・テーマ付きローディング・週表示の遷移、2026年11月19日にテーマ選択・書体見本・テーマ切り替えアニメーションと詳細画面への Hero 遷移、2026年11月23日に習慣の並べ替え、スワイプでの削除と取り消し、28日履歴のタップ修正、2026年11月26日に詳細画面からの削除の取り消しと、月曜始まりで今週の日曜までを含む4週間の履歴グリッドを追加しています。2026年11月30日に、開始前の日と今日より先の日を履歴グリッド上で塗り分け、凡例に Not started を加え、月曜から日曜の曜日ラベルを置いて、FocusTrack のフェーズを完了しています。スクリーンショットは 2027年2月の磨き期間まで待ちます。残りのアプリはロードマップに沿って順に入ります。
+このリポジトリは 2026年11月10日に計画とフォルダ構成で初期化しています。FocusTrack のコア実装は同日に入り、2026年11月12日にモーションとアクセシビリティの磨き、2026年11月16日に編集プレビュー・テーマ付きローディング・週表示の遷移、2026年11月19日にテーマ選択・書体見本・テーマ切り替えアニメーションと詳細画面への Hero 遷移、2026年11月23日に習慣の並べ替え、スワイプでの削除と取り消し、28日履歴のタップ修正、2026年11月26日に詳細画面からの削除の取り消しと、月曜始まりで今週の日曜までを含む4週間の履歴グリッドを追加しています。2026年11月30日に、開始前の日と今日より先の日を履歴グリッド上で塗り分け、凡例に Not started を加え、月曜から日曜の曜日ラベルを置いて、FocusTrack のフェーズを完了しています。2026年12月3日に Recall のコア（デッキとカードの作成・編集・削除、SM-2 の復習、セッション要約、統計、`/decks/:id` へのディープリンク）を入れました。Recall のフェーズはまだ完了していません。FieldNotes、EdPath、SessionBoard は未着手です。スクリーンショットは 2027年2月の磨き期間まで待ちます。
 
 ---
 
@@ -45,7 +45,7 @@ This repo exists so a hiring manager can open it, run an app in under 15 minutes
 | App | Product pitch | What it shows | Window | Status |
 |-----|---------------|---------------|--------|--------|
 | **FocusTrack** | Habit and study tracker | Polished UI, theming, and animation | 10–30 Nov 2026 | Core complete; motion polish on 12 Nov 2026; edit preview, themed loading, and week transitions on 16 Nov 2026; theme picker, look specimen, theme motion, and habit heroes on 19 Nov 2026; habit reorder, swipe-to-delete undo, and a tappable history grid on 23 Nov 2026; detail-delete undo and a week-aligned four-week history grid on 26 Nov 2026; distinct not-started and upcoming history-grid states, a Not started legend swatch, and Monday–Sunday weekday headers on 30 Nov 2026. Phase complete on 30 Nov 2026. Screenshots wait for the February polish pass |
-| **Recall** | Spaced-repetition flashcards | State management, navigation, and forms | 1–14 Dec 2026 | Not started |
+| **Recall** | Spaced-repetition flashcards | State management, navigation, and forms | 1–14 Dec 2026 | Core started 3 Dec 2026: deck and card create, edit, and delete; a documented SM-2 review; session summary; stats; `/decks/:id`. Phase still open through 14 Dec 2026. Screenshots wait for the February polish pass |
 | **FieldNotes** | Offline-first learning journal | Local database and persistence | 15 Dec 2026 – 4 Jan 2027 | Not started |
 | **EdPath** | College and career explorer | Networking, APIs, and caching | 5–18 Jan 2027 | Not started |
 | **SessionBoard** | Counseling session scheduler | Notifications, calendar, and device features | 19 Jan – 1 Feb 2027 | Not started |
@@ -137,10 +137,10 @@ Full plan: **[ROADMAP.md](ROADMAP.md)**.
 
 | Topic | Reality |
 |-------|---------|
-| **Implementation status** | FocusTrack's core app landed on 10 November 2026, with a motion and accessibility polish pass on 12 November 2026, an edit-preview, themed-loading, and week-transition pass on 16 November 2026, a theme-picker, typography-specimen, theme-motion, and habit-hero pass on 19 November 2026, a habit-reorder, swipe-to-delete undo, and tappable history pass on 23 November 2026, and a detail-delete undo and week-aligned history-grid pass on 26 November 2026. The FocusTrack phase is complete as of 30 November 2026, including distinct not-started and upcoming history-grid states and legend, plus Monday–Sunday weekday headers. Screenshots still wait for the February polish pass. Recall, FieldNotes, EdPath, and SessionBoard still follow the schedule above. |
+| **Implementation status** | FocusTrack's core app landed on 10 November 2026, with a motion and accessibility polish pass on 12 November 2026, an edit-preview, themed-loading, and week-transition pass on 16 November 2026, a theme-picker, typography-specimen, theme-motion, and habit-hero pass on 19 November 2026, a habit-reorder, swipe-to-delete undo, and tappable history pass on 23 November 2026, and a detail-delete undo and week-aligned history-grid pass on 26 November 2026. The FocusTrack phase is complete as of 30 November 2026, including distinct not-started and upcoming history-grid states and legend, plus Monday–Sunday weekday headers. Recall's core landed on 3 December 2026 (decks, cards, SM-2 review, summary, stats, and a deck deep link). That phase is not finished; later passes in the 1–14 December window can still polish it. FieldNotes, EdPath, and SessionBoard are not started. Screenshots still wait for the February polish pass. |
 | **Visibility** | The repository is private for now and should be made public before applications. |
 | **Screenshots** | Folders under [`docs/screenshots/`](docs/screenshots/) are ready; drop device PNGs during the February polish pass. |
-| **Tests / CI** | FocusTrack has unit, widget, and light/dark golden tests (habit card, empty state, habit preview, weekly bars, theme mode picker, typography specimen, and the week-aligned four-week history grid), plus a path-filtered GitHub Actions workflow that analyzes and tests on push. Later apps add their own. |
+| **Tests / CI** | FocusTrack has unit, widget, and light/dark golden tests, plus a path-filtered GitHub Actions workflow. Recall has unit and widget tests for SM-2, the review sitting, validation, the empty deck list, the create flow, review through summary, and the deck deep link. It has no golden tests. Its workflow is `.github/workflows/recall.yml`. FieldNotes, EdPath, and SessionBoard will add their own when those apps land. |
 
 ---
 
