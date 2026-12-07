@@ -7,6 +7,8 @@ import '../domain/deck.dart';
 import '../domain/library_snapshot.dart';
 import '../domain/validation.dart';
 import 'library_controller.dart';
+import 'widgets/character_count.dart';
+import 'widgets/deleted_snackbar.dart';
 
 class DeckFormScreen extends ConsumerStatefulWidget {
   const DeckFormScreen({super.key, this.deckId});
@@ -21,18 +23,40 @@ class _DeckFormScreenState extends ConsumerState<DeckFormScreen> {
   final TextEditingController _name = TextEditingController();
   final TextEditingController _description = TextEditingController();
   bool _hydrated = false;
+  bool _applying = false;
   bool _submitted = false;
   bool _saving = false;
   String? _nameError;
   String? _descriptionError;
 
+  @override
+  void initState() {
+    super.initState();
+    _name.addListener(_onDraftChanged);
+    _description.addListener(_onDraftChanged);
+  }
+
   bool get _isEditing => widget.deckId != null;
 
   @override
   void dispose() {
+    _name.removeListener(_onDraftChanged);
+    _description.removeListener(_onDraftChanged);
     _name.dispose();
     _description.dispose();
     super.dispose();
+  }
+
+  void _onDraftChanged() {
+    if (_applying || !mounted) {
+      return;
+    }
+    setState(() {
+      if (_submitted) {
+        _nameError = DeckName.validate(_name.text);
+        _descriptionError = DeckDescription.validate(_description.text);
+      }
+    });
   }
 
   void _hydrate(LibrarySnapshot library) {
@@ -44,24 +68,18 @@ class _DeckFormScreenState extends ConsumerState<DeckFormScreen> {
     if (deck == null) {
       return;
     }
+    _applying = true;
     _name.text = deck.name;
     _description.text = deck.description;
+    _applying = false;
     _hydrated = true;
-  }
-
-  void _revalidate() {
-    if (!_submitted) {
-      return;
-    }
-    setState(() {
-      _nameError = DeckName.validate(_name.text);
-      _descriptionError = DeckDescription.validate(_description.text);
-    });
   }
 
   Future<void> _save() async {
     final String? nameError = DeckName.validate(_name.text);
-    final String? descriptionError = DeckDescription.validate(_description.text);
+    final String? descriptionError = DeckDescription.validate(
+      _description.text,
+    );
     setState(() {
       _submitted = true;
       _nameError = nameError;
@@ -135,13 +153,23 @@ class _DeckFormScreenState extends ConsumerState<DeckFormScreen> {
         );
       },
     );
-    if (confirmed != true || widget.deckId == null) {
+    if (confirmed != true || widget.deckId == null || !mounted) {
       return;
     }
-    await ref.read(libraryControllerProvider.notifier).deleteDeck(widget.deckId!);
-    if (mounted) {
-      context.go('/');
+    final LibraryController controller = ref.read(
+      libraryControllerProvider.notifier,
+    );
+    final DeckDeletion? deletion = await controller.deleteDeck(widget.deckId!);
+    if (!mounted || deletion == null) {
+      return;
     }
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    context.go('/');
+    showDeckDeletedSnackBar(
+      messenger,
+      controller: controller,
+      deletion: deletion,
+    );
   }
 
   @override
@@ -151,9 +179,7 @@ class _DeckFormScreenState extends ConsumerState<DeckFormScreen> {
     );
     if (_isEditing) {
       return library.when(
-        loading: () => const Scaffold(
-          body: LoadingView(label: 'Loading deck'),
-        ),
+        loading: () => const Scaffold(body: LoadingView(label: 'Loading deck')),
         error: (Object error, StackTrace stackTrace) {
           return Scaffold(
             appBar: AppBar(title: const Text('Edit deck')),
@@ -200,7 +226,12 @@ class _DeckFormScreenState extends ConsumerState<DeckFormScreen> {
               hintText: 'Japanese verbs',
               errorText: _nameError,
             ),
-            onChanged: (String value) => _revalidate(),
+          ),
+          const SizedBox(height: 8),
+          CharacterCount(
+            key: const Key('deck-name-count'),
+            used: _name.text.length,
+            maxLength: DeckName.maxLength,
           ),
           const SizedBox(height: 16),
           TextField(
@@ -214,7 +245,12 @@ class _DeckFormScreenState extends ConsumerState<DeckFormScreen> {
               hintText: 'What this deck is for',
               errorText: _descriptionError,
             ),
-            onChanged: (String value) => _revalidate(),
+          ),
+          const SizedBox(height: 8),
+          CharacterCount(
+            key: const Key('deck-description-count'),
+            used: _description.text.length,
+            maxLength: DeckDescription.maxLength,
           ),
           const SizedBox(height: 28),
           FilledButton(

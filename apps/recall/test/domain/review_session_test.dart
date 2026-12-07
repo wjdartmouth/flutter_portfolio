@@ -126,6 +126,140 @@ void main() {
     expect(session.countOf(Rating.good), 1);
   });
 
+  void expectUndone(ReviewSession undone, ReviewSession before) {
+    expect(undone.queue, before.queue);
+    expect(undone.requeued, before.requeued);
+    expect(undone.revealed, isTrue);
+    expect(undone.outcomes, hasLength(before.outcomes.length));
+    expect(undone.length, before.length);
+    expect(undone.position, before.position);
+    expect(undone.currentCardId, before.currentCardId);
+    expect(undone.deckId, before.deckId);
+  }
+
+  test('undo with no ratings throws and leaves the sitting unchanged', () {
+    final ReviewSession session = ReviewSession.start(
+      deckId: deckId,
+      today: today,
+      cards: <Flashcard>[card(id: 'a', due: today)],
+    );
+
+    expect(
+      session.undo,
+      throwsA(
+        isA<StateError>().having(
+          (StateError error) => error.message,
+          'message',
+          'No rating to undo.',
+        ),
+      ),
+    );
+    expect(session.queue, <String>['a']);
+    expect(session.outcomes, isEmpty);
+    expect(session.revealed, isFalse);
+  });
+
+  test('undo puts a non-Again card back at the front', () {
+    final Flashcard first = card(id: 'a', due: today);
+    final Flashcard second = card(
+      id: 'b',
+      due: today,
+      createdAt: today.add(const Duration(seconds: 1)),
+    );
+    final ReviewSession started = ReviewSession.start(
+      deckId: deckId,
+      today: today,
+      cards: <Flashcard>[first, second],
+    );
+    final ReviewSession before = started.reveal();
+    final ReviewStep passed = before.rate(
+      card: first,
+      rating: Rating.good,
+      today: today,
+      reviewedAt: today,
+      recordId: 'record-good',
+    );
+
+    expect(passed.session.queue, <String>['b']);
+    expect(passed.session.requeued, isEmpty);
+    expect(passed.session.length, before.length);
+
+    final ReviewSession undone = passed.session.undo();
+    expectUndone(undone, before);
+    expect(undone.requeued, isEmpty);
+    expect(passed.session.outcomes.single.recordId, 'record-good');
+  });
+
+  test('undo of a first Again drops the requeue', () {
+    final Flashcard first = card(id: 'a', due: today);
+    final Flashcard second = card(
+      id: 'b',
+      due: today,
+      createdAt: today.add(const Duration(seconds: 1)),
+    );
+    final ReviewSession before = ReviewSession.start(
+      deckId: deckId,
+      today: today,
+      cards: <Flashcard>[first, second],
+    ).reveal();
+    final ReviewStep missed = before.rate(
+      card: first,
+      rating: Rating.again,
+      today: today,
+      reviewedAt: today,
+      recordId: 'record-again',
+    );
+
+    expect(missed.session.queue, <String>['b', 'a']);
+    expect(missed.session.requeued, <String>{'a'});
+    expect(missed.session.length, before.length + 1);
+    expect(missed.session.revealed, isFalse);
+
+    final ReviewSession undone = missed.session.undo();
+    expectUndone(undone, before);
+    expect(undone.queue, <String>['a', 'b']);
+    expect(undone.requeued, isEmpty);
+    expect(undone.length, 2);
+    expect(undone.position, 1);
+  });
+
+  test('undo of a second Again keeps requeued and restores the front', () {
+    final Flashcard only = card(id: 'a', due: today);
+    ReviewSession session = ReviewSession.start(
+      deckId: deckId,
+      today: today,
+      cards: <Flashcard>[only],
+    );
+    final ReviewStep first = rate(session, only, Rating.again);
+    session = first.session;
+    expect(session.queue, <String>['a']);
+    expect(session.requeued, <String>{'a'});
+
+    final ReviewSession before = session.reveal();
+    final ReviewStep second = before.rate(
+      card: first.card,
+      rating: Rating.again,
+      today: today,
+      reviewedAt: today,
+      recordId: 'record-again-2',
+    );
+
+    expect(second.session.queue, isEmpty);
+    expect(second.session.requeued, <String>{'a'});
+    expect(second.session.isComplete, isTrue);
+    expect(second.session.length, before.length);
+
+    final ReviewSession undone = second.session.undo();
+    expectUndone(undone, before);
+    expect(undone.queue, <String>['a']);
+    expect(undone.requeued, <String>{'a'});
+    expect(undone.revealed, isTrue);
+    expect(undone.outcomes, hasLength(1));
+    expect(undone.outcomes.single.rating, Rating.again);
+    expect(undone.length, 2);
+    expect(undone.position, 2);
+  });
+
   test('an empty due list is a finished sitting with no ratings', () {
     final ReviewSession session = ReviewSession.start(
       deckId: deckId,

@@ -43,8 +43,7 @@ class SessionSummaryScreen extends ConsumerWidget {
     final ReviewSession sitting = session;
 
     final DateTime today = CalendarDate.of(ref.watch(clockProvider)());
-    final String deckName =
-        library.asData?.value.deck(deckId)?.name ?? 'Deck';
+    final String deckName = library.asData?.value.deck(deckId)?.name ?? 'Deck';
     DateTime? soonest;
     for (final ReviewOutcome outcome in sitting.outcomes) {
       if (soonest == null || outcome.after.due.isBefore(soonest)) {
@@ -63,11 +62,14 @@ class SessionSummaryScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
         children: <Widget>[
-          Text(deckName, style: theme.textTheme.labelLarge?.copyWith(
-            color: scheme.primary,
-            fontFamily: 'Fraunces',
-            fontStyle: FontStyle.italic,
-          )),
+          Text(
+            deckName,
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: scheme.primary,
+              fontFamily: 'Fraunces',
+              fontStyle: FontStyle.italic,
+            ),
+          ),
           const SizedBox(height: 8),
           Text('Sitting complete', style: theme.textTheme.displaySmall),
           const SizedBox(height: 12),
@@ -98,6 +100,19 @@ class SessionSummaryScreen extends ConsumerWidget {
               style: theme.textTheme.titleMedium,
             ),
           const SizedBox(height: 28),
+          OutlinedButton(
+            key: const Key('undo-last-rating'),
+            onPressed: () {
+              final Future<void>? pending = ref
+                  .read(reviewSessionProvider.notifier)
+                  .undo();
+              if (pending != null) {
+                context.pop();
+              }
+            },
+            child: const Text('Undo last rating'),
+          ),
+          const SizedBox(height: 12),
           FilledButton(
             key: const Key('back-to-deck'),
             onPressed: () => context.go('/decks/$deckId'),

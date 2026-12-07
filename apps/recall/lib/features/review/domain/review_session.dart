@@ -15,12 +15,16 @@ class ReviewOutcome {
     required this.rating,
     required this.before,
     required this.after,
+    required this.recordId,
   });
 
   final String cardId;
   final Rating rating;
   final Schedule before;
   final Schedule after;
+
+  /// Id of the [ReviewRecord] written for this rating, so undo can drop it.
+  final String recordId;
 }
 
 /// The result of rating the current card.
@@ -47,6 +51,7 @@ class ReviewStep {
 /// that card in this sitting, places the card at the end of [queue] so it
 /// is seen once more. A second Again does not requeue it. The schedule saved
 /// is always the schedule produced by the latest rating.
+/// [undo] reverses that latest rating and puts the card back at the front.
 @immutable
 class ReviewSession {
   const ReviewSession({
@@ -163,6 +168,7 @@ class ReviewSession {
       rating: rating,
       before: card.schedule,
       after: next,
+      recordId: recordId,
     );
     return ReviewStep(
       session: ReviewSession(
@@ -180,6 +186,35 @@ class ReviewSession {
         rating: rating,
         reviewedAt: reviewedAt,
       ),
+    );
+  }
+
+  /// Reverses the latest [rate] and reveals that card so it can be rated again.
+  ///
+  /// A first Again both appended the card and marked it in [requeued]; undo
+  /// drops that copy and the mark. A second Again did not append, so [requeued]
+  /// stays as it was. Throws [StateError] when this sitting has no ratings.
+  ReviewSession undo() {
+    if (outcomes.isEmpty) {
+      throw StateError('No rating to undo.');
+    }
+    final ReviewOutcome last = outcomes.last;
+    final List<String> restored = List<String>.of(queue);
+    final Set<String> restoredRequeued = Set<String>.of(requeued);
+    if (last.rating == Rating.again) {
+      final int appended = restored.lastIndexOf(last.cardId);
+      if (appended >= 0) {
+        restored.removeAt(appended);
+        restoredRequeued.remove(last.cardId);
+      }
+    }
+    restored.insert(0, last.cardId);
+    return ReviewSession(
+      deckId: deckId,
+      queue: restored,
+      requeued: restoredRequeued,
+      revealed: true,
+      outcomes: outcomes.sublist(0, outcomes.length - 1),
     );
   }
 }

@@ -24,11 +24,13 @@ class ReviewSessionController extends Notifier<ReviewSession?> {
 
   IdGenerator get _ids => ref.read(idGeneratorProvider);
 
-  /// Starts a sitting for [deckId]. A completed sitting is replaced only when
-  /// [restart] is set, which the review screen does once per visit.
-  void ensureStarted(String deckId, {bool restart = false}) {
+  /// Resumes an incomplete sitting for [deckId].
+  ///
+  /// Starts fresh only when there is no sitting, the sitting belongs to
+  /// another deck, or that sitting is already complete.
+  void ensureStarted(String deckId) {
     final ReviewSession? current = state;
-    if (!restart && current != null) {
+    if (current != null && current.deckId == deckId && !current.isComplete) {
       return;
     }
     final LibrarySnapshot? library = ref
@@ -82,6 +84,40 @@ class ReviewSessionController extends Notifier<ReviewSession?> {
       await ref
           .read(libraryControllerProvider.notifier)
           .applyReview(card: step.card, record: step.record);
+    } finally {
+      _busy = false;
+    }
+  }
+
+  /// Reverses the latest rating in this sitting and restores its schedule.
+  ///
+  /// Returns null when there is nothing to undo or a rate or undo is already
+  /// in flight, so the caller does not pop away from a sitting that did not
+  /// change. The session updates before the save, and [_busy] stays set until
+  /// that save finishes.
+  Future<void>? undo() {
+    if (_busy) {
+      return null;
+    }
+    final ReviewSession? session = state;
+    if (session == null || session.outcomes.isEmpty) {
+      return null;
+    }
+    final ReviewOutcome last = session.outcomes.last;
+    _busy = true;
+    state = session.undo();
+    return _revert(last);
+  }
+
+  Future<void> _revert(ReviewOutcome last) async {
+    try {
+      await ref
+          .read(libraryControllerProvider.notifier)
+          .revertReview(
+            cardId: last.cardId,
+            schedule: last.before,
+            recordId: last.recordId,
+          );
     } finally {
       _busy = false;
     }

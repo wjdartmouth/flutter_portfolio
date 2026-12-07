@@ -46,9 +46,7 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
     if (library.deck(widget.deckId) == null) {
       return;
     }
-    ref
-        .read(reviewSessionProvider.notifier)
-        .ensureStarted(widget.deckId, restart: true);
+    ref.read(reviewSessionProvider.notifier).ensureStarted(widget.deckId);
   }
 
   @override
@@ -69,10 +67,23 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
     if (finished && !_openedSummary) {
       _openedSummary = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
+        if (!mounted) {
+          return;
+        }
+        final ReviewSession? current = ref.read(reviewSessionProvider);
+        final bool stillFinished =
+            current != null &&
+            current.deckId == widget.deckId &&
+            current.isComplete &&
+            current.outcomes.isNotEmpty;
+        if (stillFinished) {
           context.push('/decks/${widget.deckId}/review/summary');
+        } else {
+          _openedSummary = false;
         }
       });
+    } else if (!finished) {
+      _openedSummary = false;
     }
 
     return library.when(
@@ -100,14 +111,10 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
             ),
           );
         }
-        final ReviewSession? sitting = session != null &&
-                session.deckId == widget.deckId
-            ? session
-            : null;
+        final ReviewSession? sitting =
+            session != null && session.deckId == widget.deckId ? session : null;
         if (sitting == null) {
-          return const Scaffold(
-            body: LoadingView(label: 'Preparing review'),
-          );
+          return const Scaffold(body: LoadingView(label: 'Preparing review'));
         }
         if (sitting.isComplete && sitting.outcomes.isEmpty) {
           return Scaffold(
@@ -144,7 +151,7 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
   }
 }
 
-class _ReviewBody extends ConsumerWidget {
+class _ReviewBody extends ConsumerStatefulWidget {
   const _ReviewBody({
     required this.deck,
     required this.card,
@@ -156,111 +163,172 @@ class _ReviewBody extends ConsumerWidget {
   final ReviewSession session;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_ReviewBody> createState() => _ReviewBodyState();
+}
+
+class _ReviewBodyState extends ConsumerState<_ReviewBody> {
+  bool _allowPop = false;
+
+  Future<void> _confirmLeave(bool didPop) async {
+    if (didPop || _allowPop) {
+      return;
+    }
+    final bool? leave = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          title: const Text('Leave this review?'),
+          content: const Text('Ratings already given are saved.'),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Stay'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Leave'),
+            ),
+          ],
+        );
+      },
+    );
+    if (leave != true || !mounted) {
+      return;
+    }
+    setState(() => _allowPop = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        context.pop();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Deck deck = widget.deck;
+    final Flashcard card = widget.card;
+    final ReviewSession session = widget.session;
     final ThemeData theme = Theme.of(context);
     final ColorScheme scheme = theme.colorScheme;
     final ReviewSessionController controller = ref.read(
       reviewSessionProvider.notifier,
     );
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(deck.name),
-        actions: <Widget>[
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.only(right: 16),
-              child: Text(
-                '${session.position} of ${session.length}',
-                style: theme.textTheme.labelLarge,
+    return PopScope(
+      canPop: _allowPop,
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        _confirmLeave(didPop);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(deck.name),
+          actions: <Widget>[
+            if (session.outcomes.isNotEmpty)
+              IconButton(
+                key: const Key('undo-rating'),
+                tooltip: 'Undo last rating',
+                onPressed: () {
+                  controller.undo();
+                },
+                icon: const Icon(Icons.undo_rounded),
+              ),
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.only(right: 16),
+                child: Text(
+                  '${session.position} of ${session.length}',
+                  style: theme.textTheme.labelLarge,
+                ),
               ),
             ),
-          ),
-        ],
-      ),
-      body: Column(
-        children: <Widget>[
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerLowest,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: scheme.outlineVariant),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 28, 20, 28),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        'Front',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: scheme.onSurfaceVariant,
+          ],
+        ),
+        body: Column(
+          children: <Widget>[
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerLowest,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: scheme.outlineVariant),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 28, 20, 28),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          'Front',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(card.front, style: theme.textTheme.headlineSmall),
-                      AnimatedSwitcher(
-                        duration: AppMotion.duration(
-                          context,
-                          const Duration(milliseconds: 220),
+                        const SizedBox(height: 8),
+                        Text(card.front, style: theme.textTheme.headlineSmall),
+                        AnimatedSwitcher(
+                          duration: AppMotion.duration(
+                            context,
+                            const Duration(milliseconds: 220),
+                          ),
+                          child: session.revealed
+                              ? Column(
+                                  key: const ValueKey<String>('back'),
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    const SizedBox(height: 24),
+                                    Divider(color: scheme.outlineVariant),
+                                    const SizedBox(height: 16),
+                                    Text(
+                                      'Back',
+                                      style: theme.textTheme.labelMedium
+                                          ?.copyWith(
+                                            color: scheme.onSurfaceVariant,
+                                          ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      card.back,
+                                      style: theme.textTheme.bodyLarge,
+                                    ),
+                                  ],
+                                )
+                              : const SizedBox(
+                                  key: ValueKey<String>('hidden'),
+                                  width: double.infinity,
+                                ),
                         ),
-                        child: session.revealed
-                            ? Column(
-                                key: const ValueKey<String>('back'),
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: <Widget>[
-                                  const SizedBox(height: 24),
-                                  Divider(color: scheme.outlineVariant),
-                                  const SizedBox(height: 16),
-                                  Text(
-                                    'Back',
-                                    style: theme.textTheme.labelMedium
-                                        ?.copyWith(
-                                          color: scheme.onSurfaceVariant,
-                                        ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    card.back,
-                                    style: theme.textTheme.bodyLarge,
-                                  ),
-                                ],
-                              )
-                            : const SizedBox(
-                                key: ValueKey<String>('hidden'),
-                                width: double.infinity,
-                              ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-              child: session.revealed
-                  ? Row(
-                      children: <Widget>[
-                        for (final Rating rating in Rating.values) ...<Widget>[
-                          if (rating != Rating.again) const SizedBox(width: 8),
-                          Expanded(child: _RatingButton(rating: rating)),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                child: session.revealed
+                    ? Row(
+                        children: <Widget>[
+                          for (final Rating rating
+                              in Rating.values) ...<Widget>[
+                            if (rating != Rating.again)
+                              const SizedBox(width: 8),
+                            Expanded(child: _RatingButton(rating: rating)),
+                          ],
                         ],
-                      ],
-                    )
-                  : FilledButton(
-                      key: const Key('show-answer'),
-                      onPressed: controller.reveal,
-                      child: const Text('Show answer'),
-                    ),
+                      )
+                    : FilledButton(
+                        key: const Key('show-answer'),
+                        onPressed: controller.reveal,
+                        child: const Text('Show answer'),
+                      ),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

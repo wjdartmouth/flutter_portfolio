@@ -10,6 +10,7 @@ import '../domain/due_label.dart';
 import '../domain/flashcard.dart';
 import '../domain/library_snapshot.dart';
 import 'library_controller.dart';
+import 'widgets/deleted_snackbar.dart';
 
 class DeckDetailScreen extends ConsumerWidget {
   const DeckDetailScreen({super.key, required this.deckId});
@@ -49,12 +50,7 @@ class DeckDetailScreen extends ConsumerWidget {
         }
         final List<Flashcard> cards = snapshot.cardsIn(deckId);
         final int due = snapshot.dueCount(deckId, today);
-        return _Detail(
-          deck: deck,
-          cards: cards,
-          due: due,
-          today: today,
-        );
+        return _Detail(deck: deck, cards: cards, due: due, today: today);
       },
     );
   }
@@ -96,10 +92,20 @@ class _Detail extends ConsumerWidget {
     if (confirmed != true || !context.mounted) {
       return;
     }
-    await ref.read(libraryControllerProvider.notifier).deleteDeck(deck.id);
-    if (context.mounted) {
-      context.go('/');
+    final LibraryController controller = ref.read(
+      libraryControllerProvider.notifier,
+    );
+    final DeckDeletion? deletion = await controller.deleteDeck(deck.id);
+    if (!context.mounted || deletion == null) {
+      return;
     }
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    context.go('/');
+    showDeckDeletedSnackBar(
+      messenger,
+      controller: controller,
+      deletion: deletion,
+    );
   }
 
   @override

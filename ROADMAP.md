@@ -26,11 +26,15 @@ Habit and study tracker. Pillar: polished UI, theming, and animation.
 
 Spaced-repetition flashcards. Pillar: state management, navigation, and forms.
 
-**Status:** Started 3 December 2026. This pass landed the core, and the phase is not complete.
+**Status:** Started 3 December 2026. The core landed that day. A 7 December 2026 polish added review undo, sitting resume, delete restore, and a live card preview. The phase is not complete.
 
 - Deck list with a real empty state, deck detail, and create / edit / delete for decks and cards
 - Validated forms: deck name required, card front and back required, field errors clear as the text becomes valid
 - A review sitting on a documented day-sized SM-2 schedule, then a session summary
+- Undo the latest rating in a sitting, including from the session summary, restoring that card's previous schedule. A first Again also drops its one-time requeue
+- An in-progress sitting resumes when review for the same deck is opened again. Leaving asks for confirmation; ratings already saved stay saved
+- Deleting a deck or a card can be undone from a snackbar, which puts it back at the original index with its cards or review records
+- The card form shows a live preview and character counts. Deck name and description show character counts. Validation stays in domain code
 - Stats (due today, reviews, Monday-start week, retention) and a `go_router` deep link at `/decks/:id`
 - SharedPreferences for the library and theme mode. Three sample decks ship on first launch and can be deleted
 - Unit and widget tests, and a path-filtered GitHub Actions workflow. No golden tests

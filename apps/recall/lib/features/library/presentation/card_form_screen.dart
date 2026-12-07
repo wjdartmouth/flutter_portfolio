@@ -7,6 +7,8 @@ import '../domain/flashcard.dart';
 import '../domain/library_snapshot.dart';
 import '../domain/validation.dart';
 import 'library_controller.dart';
+import 'widgets/character_count.dart';
+import 'widgets/deleted_snackbar.dart';
 
 class CardFormScreen extends ConsumerStatefulWidget {
   const CardFormScreen({super.key, required this.deckId, this.cardId});
@@ -22,6 +24,7 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
   final TextEditingController _front = TextEditingController();
   final TextEditingController _back = TextEditingController();
   bool _hydrated = false;
+  bool _applying = false;
   bool _submitted = false;
   bool _saving = false;
   String? _frontError;
@@ -30,10 +33,31 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
   bool get _isEditing => widget.cardId != null;
 
   @override
+  void initState() {
+    super.initState();
+    _front.addListener(_onDraftChanged);
+    _back.addListener(_onDraftChanged);
+  }
+
+  @override
   void dispose() {
+    _front.removeListener(_onDraftChanged);
+    _back.removeListener(_onDraftChanged);
     _front.dispose();
     _back.dispose();
     super.dispose();
+  }
+
+  void _onDraftChanged() {
+    if (_applying || !mounted) {
+      return;
+    }
+    setState(() {
+      if (_submitted) {
+        _frontError = CardText.validateFront(_front.text);
+        _backError = CardText.validateBack(_back.text);
+      }
+    });
   }
 
   void _hydrate(LibrarySnapshot library) {
@@ -45,19 +69,11 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
     if (card == null) {
       return;
     }
+    _applying = true;
     _front.text = card.front;
     _back.text = card.back;
+    _applying = false;
     _hydrated = true;
-  }
-
-  void _revalidate() {
-    if (!_submitted) {
-      return;
-    }
-    setState(() {
-      _frontError = CardText.validateFront(_front.text);
-      _backError = CardText.validateBack(_back.text);
-    });
   }
 
   Future<void> _save() async {
@@ -131,13 +147,23 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
         );
       },
     );
-    if (confirmed != true || widget.cardId == null) {
+    if (confirmed != true || widget.cardId == null || !mounted) {
       return;
     }
-    await ref.read(libraryControllerProvider.notifier).deleteCard(widget.cardId!);
-    if (mounted) {
-      context.pop();
+    final LibraryController controller = ref.read(
+      libraryControllerProvider.notifier,
+    );
+    final CardDeletion? deletion = await controller.deleteCard(widget.cardId!);
+    if (!mounted || deletion == null) {
+      return;
     }
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    context.pop();
+    showCardDeletedSnackBar(
+      messenger,
+      controller: controller,
+      deletion: deletion,
+    );
   }
 
   @override
@@ -204,7 +230,12 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
               errorText: _frontError,
               alignLabelWithHint: true,
             ),
-            onChanged: (String value) => _revalidate(),
+          ),
+          const SizedBox(height: 8),
+          CharacterCount(
+            key: const Key('card-front-count'),
+            used: _front.text.length,
+            maxLength: CardText.maxLength,
           ),
           const SizedBox(height: 16),
           TextField(
@@ -219,8 +250,15 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
               errorText: _backError,
               alignLabelWithHint: true,
             ),
-            onChanged: (String value) => _revalidate(),
           ),
+          const SizedBox(height: 8),
+          CharacterCount(
+            key: const Key('card-back-count'),
+            used: _back.text.length,
+            maxLength: CardText.maxLength,
+          ),
+          const SizedBox(height: 20),
+          _CardPreview(front: _front.text, back: _back.text),
           const SizedBox(height: 28),
           FilledButton(
             key: const Key('save-card'),
@@ -239,6 +277,105 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _CardPreview extends StatelessWidget {
+  const _CardPreview({required this.front, required this.back});
+
+  final String front;
+  final String back;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    return DecoratedBox(
+      key: const Key('card-preview'),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              'Preview',
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 12),
+            _PreviewSide(
+              label: 'Front',
+              text: front,
+              placeholder: 'Front will appear here',
+              textKey: const Key('card-preview-front'),
+              emphasize: true,
+            ),
+            const SizedBox(height: 12),
+            Divider(color: scheme.outlineVariant, height: 1),
+            const SizedBox(height: 12),
+            _PreviewSide(
+              label: 'Back',
+              text: back,
+              placeholder: 'Back will appear here',
+              textKey: const Key('card-preview-back'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PreviewSide extends StatelessWidget {
+  const _PreviewSide({
+    required this.label,
+    required this.text,
+    required this.placeholder,
+    required this.textKey,
+    this.emphasize = false,
+  });
+
+  final String label;
+  final String text;
+  final String placeholder;
+  final Key textKey;
+  final bool emphasize;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    final bool blank = text.trim().isEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          label,
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          blank ? placeholder : text,
+          key: textKey,
+          style:
+              (emphasize
+                      ? theme.textTheme.titleMedium
+                      : theme.textTheme.bodyLarge)
+                  ?.copyWith(
+                    color: blank ? scheme.onSurfaceVariant : scheme.onSurface,
+                    fontStyle: blank ? FontStyle.italic : FontStyle.normal,
+                  ),
+        ),
+      ],
     );
   }
 }

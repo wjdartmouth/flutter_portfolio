@@ -7,7 +7,7 @@ Spaced-repetition flashcards.
 | **Pillar** | State management, navigation, and forms |
 | **Window** | 1–14 December 2026 |
 | **Package** | `recall` |
-| **Status** | Core started 3 December 2026. Decks, cards, review, summary, and stats are in. The phase is still open for later passes in this window. |
+| **Status** | Core started 3 December 2026. A 7 December 2026 polish added undo for the last rating, resume for an in-progress sitting, undo for deck and card deletion, and a live card preview. The phase is still open through 14 December. |
 | **Adds** | Riverpod for the library and the review sitting, `go_router` including `/decks/:id`, and validated deck and card forms |
 | **Screens** | Five: deck list, deck detail with the card editor, review, session summary, stats. Theme is a compact control on Decks and Stats, not a sixth screen. |
 
@@ -76,10 +76,16 @@ The interval uses the ease from before that update:
 
 The saved due day is today plus that interval. The first Again in a sitting also puts the card at the back of the queue so it is seen once more. A second Again does not. The schedule that is saved is the one from the last rating.
 
+Undo reverses that latest rating. The card returns to the front of the queue with the answer still showing, and its schedule goes back to the value from before the rating. Undoing a first Again also removes the requeue. Undoing a second Again leaves the requeue mark in place. The same undo is on the session summary: it restores the sitting and returns to the review screen instead of starting a new one.
+
+Leaving a review mid-sitting keeps that sitting in memory. Opening review for the same deck again resumes it. A fresh sitting starts only when there is no sitting, the sitting is for another deck, or the sitting is already complete. A short confirm explains that ratings already given are saved.
+
 ## Out of scope
 
 Accounts, shared decks, AI-generated cards, and Drift. Screenshots wait for the February polish pass.
 
 ## Tests
 
-Unit tests cover SM-2, the review sitting (including the one-time Again requeue), form validation, stats, and the seeded SharedPreferences library. Widget tests cover the empty deck list, creating a deck and a card with field errors that clear, deleting a deck, a review through the summary, a `/decks/:id` deep link, and loading and error states. There are no golden tests.
+Unit tests cover SM-2, the review sitting (including the one-time Again requeue and undo of a first Again, a second Again, a pass, and an empty sitting), form validation, stats, revert of a saved rating, restore of a deleted deck or card at its old index, and the seeded SharedPreferences library. Widget tests cover the empty deck list, creating a deck and a card with field errors that clear, deleting a deck, undoing a deck or card delete from the snackbar, a review through the summary, undoing a rating in the sitting and from the summary, resuming a sitting after leaving, the card form preview and character counts, a `/decks/:id` deep link, and loading and error states. There are no golden tests.
+
+Deleting a deck or a card asks for confirmation, then shows a snackbar with Undo. Cancel leaves the library as it was. Undo puts the deck (and its cards and review records) or the card (and its records) back at the original index. The card form shows a compact preview of the front and back while typing, with a placeholder when a side is blank, plus used and remaining counts against the 500-character limit. The deck form shows the same kind of count for the name and description.
