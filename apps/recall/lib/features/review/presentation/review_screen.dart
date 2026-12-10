@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,6 +26,8 @@ class ReviewScreen extends ConsumerStatefulWidget {
 class _ReviewScreenState extends ConsumerState<ReviewScreen> {
   bool _didStart = false;
   bool _openedSummary = false;
+  bool _awaitingSummary = false;
+  bool _summaryRouteOpen = false;
 
   @override
   void initState() {
@@ -49,6 +53,72 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
     ref.read(reviewSessionProvider.notifier).ensureStarted(widget.deckId);
   }
 
+  bool _isFinished(ReviewSession? session) {
+    return session != null &&
+        session.deckId == widget.deckId &&
+        session.isComplete &&
+        session.outcomes.isNotEmpty;
+  }
+
+  void _openSummary() {
+    if (_summaryRouteOpen || !mounted) {
+      return;
+    }
+    _summaryRouteOpen = true;
+    unawaited(
+      context
+          .push('/decks/${widget.deckId}/review/summary')
+          .whenComplete(_onSummaryClosed),
+    );
+  }
+
+  void _onSummaryClosed() {
+    if (!mounted) {
+      return;
+    }
+    _summaryRouteOpen = false;
+    _leaveReviewIfStillComplete();
+  }
+
+  /// After the summary route closes, leave the finished review as well.
+  ///
+  /// Undo updates the sitting before it pops, so this stays on the last card.
+  /// A plain back does not, and must not reopen the summary.
+  void _leaveReviewIfStillComplete() {
+    if (!mounted) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      if (!_isFinished(ref.read(reviewSessionProvider))) {
+        return;
+      }
+      final String path = GoRouterState.of(context).uri.path;
+      final String reviewPath = '/decks/${widget.deckId}/review';
+      if (path != reviewPath) {
+        if (ModalRoute.of(context)?.isCurrent ?? false) {
+          setState(() => _awaitingSummary = false);
+        }
+        return;
+      }
+      if (context.canPop()) {
+        context.pop();
+        return;
+      }
+      context.go('/decks/${widget.deckId}');
+    });
+  }
+
+  void _backToDeck() {
+    if (context.canPop()) {
+      context.pop();
+      return;
+    }
+    context.go('/decks/${widget.deckId}');
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen(libraryControllerProvider, (Object? previous, Object? next) {
@@ -59,31 +129,24 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
       libraryControllerProvider,
     );
     final ReviewSession? session = ref.watch(reviewSessionProvider);
-    final bool finished =
-        session != null &&
-        session.deckId == widget.deckId &&
-        session.isComplete &&
-        session.outcomes.isNotEmpty;
+    final bool finished = _isFinished(session);
     if (finished && !_openedSummary) {
       _openedSummary = true;
+      _awaitingSummary = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) {
           return;
         }
-        final ReviewSession? current = ref.read(reviewSessionProvider);
-        final bool stillFinished =
-            current != null &&
-            current.deckId == widget.deckId &&
-            current.isComplete &&
-            current.outcomes.isNotEmpty;
-        if (stillFinished) {
-          context.push('/decks/${widget.deckId}/review/summary');
+        if (_isFinished(ref.read(reviewSessionProvider))) {
+          _openSummary();
         } else {
           _openedSummary = false;
+          _awaitingSummary = false;
         }
       });
     } else if (!finished) {
       _openedSummary = false;
+      _awaitingSummary = false;
     }
 
     return library.when(
@@ -128,9 +191,16 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
           );
         }
         if (sitting.isComplete) {
-          return Scaffold(
-            appBar: AppBar(title: Text(deck.name)),
-            body: const Center(child: Text('Opening the summary')),
+          final bool current = ModalRoute.of(context)?.isCurrent ?? false;
+          final bool showActions =
+              current && !_awaitingSummary && !_summaryRouteOpen;
+          if (!showActions) {
+            return Scaffold(appBar: AppBar(title: Text(deck.name)));
+          }
+          return _FinishedSitting(
+            deckName: deck.name,
+            onViewSummary: _openSummary,
+            onBackToDeck: _backToDeck,
           );
         }
         final Flashcard? card = snapshot.card(sitting.currentCardId!);
@@ -147,6 +217,61 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
         }
         return _ReviewBody(deck: deck, card: card, session: sitting);
       },
+    );
+  }
+}
+
+class _FinishedSitting extends StatelessWidget {
+  const _FinishedSitting({
+    required this.deckName,
+    required this.onViewSummary,
+    required this.onBackToDeck,
+  });
+
+  final String deckName;
+  final VoidCallback onViewSummary;
+  final VoidCallback onBackToDeck;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: Text(deckName)),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                'Sitting finished',
+                style: theme.textTheme.headlineSmall,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Open the summary, or return to the deck.',
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 28),
+              FilledButton(
+                key: const Key('view-summary'),
+                onPressed: onViewSummary,
+                child: const Text('View summary'),
+              ),
+              const SizedBox(height: 12),
+              TextButton(
+                key: const Key('finished-back-to-deck'),
+                onPressed: onBackToDeck,
+                child: const Text('Back to deck'),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

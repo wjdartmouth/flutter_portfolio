@@ -185,4 +185,70 @@ void main() {
       'r2',
     ]);
   });
+
+  testWidgets('swiping a card deletes it and undo restores its place', (
+    WidgetTester tester,
+  ) async {
+    final InMemoryLibraryRepository repository = InMemoryLibraryRepository(
+      LibrarySnapshot(
+        decks: <Deck>[
+          Deck(id: 'deck_algo', name: 'Algorithms', createdAt: testNow),
+        ],
+        cards: <Flashcard>[
+          card('c1', 'Stack', testNow),
+          card('c2', 'Queue', testNow.add(const Duration(seconds: 1))),
+          card('c3', 'Heap', testNow.add(const Duration(seconds: 2))),
+        ],
+        records: <ReviewRecord>[record('r2', 'c2')],
+      ),
+    );
+    await pumpRecall(tester, repository: repository);
+    await tester.tap(find.text('Algorithms'));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.getTopLeft(find.text('Stack')).dy,
+      lessThan(tester.getTopLeft(find.text('Queue')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('Queue')).dy,
+      lessThan(tester.getTopLeft(find.text('Heap')).dy),
+    );
+
+    await tester.drag(find.text('Queue'), const Offset(-500, 0));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Queue'), findsNothing);
+    expect(find.text('Stack'), findsOneWidget);
+    expect(find.text('Heap'), findsOneWidget);
+    expect(find.text('Card deleted.'), findsOneWidget);
+    expect(find.text('Undo'), findsOneWidget);
+    expect(find.text('Delete this card?'), findsNothing);
+    LibrarySnapshot library = await repository.load();
+    expect(library.cards.map((Flashcard item) => item.id), <String>[
+      'c1',
+      'c3',
+    ]);
+    expect(library.records, isEmpty);
+
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Queue'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Stack')).dy,
+      lessThan(tester.getTopLeft(find.text('Queue')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('Queue')).dy,
+      lessThan(tester.getTopLeft(find.text('Heap')).dy),
+    );
+    library = await repository.load();
+    expect(library.cards.map((Flashcard item) => item.id), <String>[
+      'c1',
+      'c2',
+      'c3',
+    ]);
+    expect(library.records.single.id, 'r2');
+  });
 }

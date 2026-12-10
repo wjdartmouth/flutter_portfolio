@@ -115,7 +115,13 @@ class SessionSummaryScreen extends ConsumerWidget {
           const SizedBox(height: 12),
           FilledButton(
             key: const Key('back-to-deck'),
-            onPressed: () => context.go('/decks/$deckId'),
+            onPressed: () {
+              if (context.canPop()) {
+                context.pop();
+              } else {
+                context.go('/decks/$deckId');
+              }
+            },
             child: const Text('Back to deck'),
           ),
         ],

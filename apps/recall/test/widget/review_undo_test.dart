@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:recall/features/library/data/library_repository.dart';
 import 'package:recall/features/library/domain/deck.dart';
@@ -106,6 +107,89 @@ void main() {
     expect(library.records.single.cardId, 'c1');
     expect(library.card('c1')!.schedule.repetitions, 1);
     expect(library.card('c2')!.schedule.repetitions, 0);
+  });
+
+  testWidgets('back from the summary returns to the deck', (
+    WidgetTester tester,
+  ) async {
+    await openReview(tester);
+
+    await tester.tap(find.byKey(const Key('show-answer')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('rating-good')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('show-answer')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('rating-easy')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sitting complete'), findsOneWidget);
+    expect(find.text('Undo last rating'), findsOneWidget);
+
+    final Finder summaryBack = find.descendant(
+      of: find.widgetWithText(Scaffold, 'Session summary'),
+      matching: find.byType(BackButton),
+    );
+    expect(summaryBack, findsOneWidget);
+    await tester.tap(summaryBack);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Opening the summary'), findsNothing);
+    expect(find.text('Sitting complete'), findsNothing);
+    expect(find.text('Sitting finished'), findsNothing);
+    expect(find.text('Algorithms'), findsWidgets);
+    expect(find.byKey(const Key('start-review')), findsOneWidget);
+    expect(find.text('Review'), findsOneWidget);
+    expect(find.text('2 cards · Nothing due'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('start-review')));
+    await tester.pumpAndSettle();
+    expect(find.text('Opening the summary'), findsNothing);
+    expect(find.text('Sitting complete'), findsNothing);
+    expect(find.text('Nothing is due'), findsOneWidget);
+    expect(find.text('Back to deck'), findsOneWidget);
+
+    await tester.tap(find.text('Back to deck'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('start-review')), findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('start-review')), findsNothing);
+    expect(find.text('Add a deck'), findsOneWidget);
+    expect(find.text('Nothing due today.'), findsOneWidget);
+  });
+
+  testWidgets('a link to review after a finished sitting is not a dead end', (
+    WidgetTester tester,
+  ) async {
+    final GoRouter router = await pumpRecall(
+      tester,
+      repository: InMemoryLibraryRepository(sample()),
+    );
+    await tester.tap(find.text('Algorithms'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('start-review')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('show-answer')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('rating-good')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('show-answer')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('rating-easy')));
+    await tester.pumpAndSettle();
+    expect(find.text('Sitting complete'), findsOneWidget);
+
+    router.go('/decks/deck_algo/review');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Opening the summary'), findsNothing);
+    expect(find.text('Sitting complete'), findsNothing);
+    expect(find.text('Nothing is due'), findsOneWidget);
+    expect(find.text('Back to deck'), findsOneWidget);
+    expect(find.byKey(const Key('view-summary')), findsNothing);
   });
 
   testWidgets('leaving mid-review resumes the same card', (
