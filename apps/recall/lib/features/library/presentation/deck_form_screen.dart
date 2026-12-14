@@ -9,6 +9,7 @@ import '../domain/validation.dart';
 import 'library_controller.dart';
 import 'widgets/character_count.dart';
 import 'widgets/deleted_snackbar.dart';
+import 'widgets/unsaved_changes_guard.dart';
 
 class DeckFormScreen extends ConsumerStatefulWidget {
   const DeckFormScreen({super.key, this.deckId});
@@ -28,6 +29,13 @@ class _DeckFormScreenState extends ConsumerState<DeckFormScreen> {
   bool _saving = false;
   String? _nameError;
   String? _descriptionError;
+  final FocusNode _nameFocus = FocusNode();
+  final FocusNode _descriptionFocus = FocusNode();
+  final GlobalKey<UnsavedChangesGuardState> _guard =
+      GlobalKey<UnsavedChangesGuardState>();
+  String _initialName = '';
+  String _initialDescription = '';
+  bool _leavingAfterDelete = false;
 
   @override
   void initState() {
@@ -44,6 +52,8 @@ class _DeckFormScreenState extends ConsumerState<DeckFormScreen> {
     _description.removeListener(_onDraftChanged);
     _name.dispose();
     _description.dispose();
+    _nameFocus.dispose();
+    _descriptionFocus.dispose();
     super.dispose();
   }
 
@@ -71,8 +81,23 @@ class _DeckFormScreenState extends ConsumerState<DeckFormScreen> {
     _applying = true;
     _name.text = deck.name;
     _description.text = deck.description;
+    _initialName = deck.name;
+    _initialDescription = deck.description;
     _applying = false;
     _hydrated = true;
+  }
+
+  /// True when the text differs from what the form opened with.
+  bool get _hasUnsavedChanges {
+    if (_leavingAfterDelete) {
+      return false;
+    }
+    return _name.text != _initialName ||
+        _description.text != _initialDescription;
+  }
+
+  void _leave() {
+    _guard.currentState?.allowLeave();
   }
 
   Future<void> _save() async {
@@ -86,6 +111,7 @@ class _DeckFormScreenState extends ConsumerState<DeckFormScreen> {
       _descriptionError = descriptionError;
     });
     if (nameError != null || descriptionError != null || _saving) {
+      (nameError != null ? _nameFocus : _descriptionFocus).requestFocus();
       return;
     }
     setState(() => _saving = true);
@@ -109,7 +135,12 @@ class _DeckFormScreenState extends ConsumerState<DeckFormScreen> {
           ),
         );
         if (mounted) {
-          context.pop();
+          _leave();
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              context.pop();
+            }
+          });
         }
       } else {
         final Deck deck = await controller.createDeck(
@@ -164,6 +195,7 @@ class _DeckFormScreenState extends ConsumerState<DeckFormScreen> {
       return;
     }
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    setState(() => _leavingAfterDelete = true);
     context.go('/');
     showDeckDeletedSnackBar(
       messenger,
@@ -211,64 +243,72 @@ class _DeckFormScreenState extends ConsumerState<DeckFormScreen> {
 
   Widget _form(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(title: Text(_isEditing ? 'Edit deck' : 'New deck')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-        children: <Widget>[
-          TextField(
-            key: const Key('deck-name'),
-            controller: _name,
-            textCapitalization: TextCapitalization.sentences,
-            textInputAction: TextInputAction.next,
-            decoration: InputDecoration(
-              labelText: 'Name',
-              hintText: 'Japanese verbs',
-              errorText: _nameError,
-            ),
-          ),
-          const SizedBox(height: 8),
-          CharacterCount(
-            key: const Key('deck-name-count'),
-            used: _name.text.length,
-            maxLength: DeckName.maxLength,
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            key: const Key('deck-description'),
-            controller: _description,
-            textCapitalization: TextCapitalization.sentences,
-            minLines: 2,
-            maxLines: 4,
-            decoration: InputDecoration(
-              labelText: 'Description (optional)',
-              hintText: 'What this deck is for',
-              errorText: _descriptionError,
-            ),
-          ),
-          const SizedBox(height: 8),
-          CharacterCount(
-            key: const Key('deck-description-count'),
-            used: _description.text.length,
-            maxLength: DeckDescription.maxLength,
-          ),
-          const SizedBox(height: 28),
-          FilledButton(
-            key: const Key('save-deck'),
-            onPressed: _saving ? null : _save,
-            child: Text(_isEditing ? 'Save changes' : 'Save deck'),
-          ),
-          if (_isEditing) ...<Widget>[
-            const SizedBox(height: 12),
-            TextButton(
-              onPressed: _saving ? null : _delete,
-              style: TextButton.styleFrom(
-                foregroundColor: theme.colorScheme.error,
+    return UnsavedChangesGuard(
+      key: _guard,
+      hasUnsavedChanges: _hasUnsavedChanges,
+      child: Scaffold(
+        appBar: AppBar(title: Text(_isEditing ? 'Edit deck' : 'New deck')),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+          children: <Widget>[
+            TextField(
+              key: const Key('deck-name'),
+              controller: _name,
+              focusNode: _nameFocus,
+              autofocus: !_isEditing,
+              textCapitalization: TextCapitalization.sentences,
+              textInputAction: TextInputAction.next,
+              onSubmitted: (String _) => _descriptionFocus.requestFocus(),
+              decoration: InputDecoration(
+                labelText: 'Name',
+                hintText: 'Japanese verbs',
+                errorText: _nameError,
               ),
-              child: const Text('Delete deck'),
             ),
+            const SizedBox(height: 8),
+            CharacterCount(
+              key: const Key('deck-name-count'),
+              used: _name.text.length,
+              maxLength: DeckName.maxLength,
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              key: const Key('deck-description'),
+              controller: _description,
+              focusNode: _descriptionFocus,
+              textCapitalization: TextCapitalization.sentences,
+              minLines: 2,
+              maxLines: 4,
+              decoration: InputDecoration(
+                labelText: 'Description (optional)',
+                hintText: 'What this deck is for',
+                errorText: _descriptionError,
+              ),
+            ),
+            const SizedBox(height: 8),
+            CharacterCount(
+              key: const Key('deck-description-count'),
+              used: _description.text.length,
+              maxLength: DeckDescription.maxLength,
+            ),
+            const SizedBox(height: 28),
+            FilledButton(
+              key: const Key('save-deck'),
+              onPressed: _saving ? null : _save,
+              child: Text(_isEditing ? 'Save changes' : 'Save deck'),
+            ),
+            if (_isEditing) ...<Widget>[
+              const SizedBox(height: 12),
+              TextButton(
+                onPressed: _saving ? null : _delete,
+                style: TextButton.styleFrom(
+                  foregroundColor: theme.colorScheme.error,
+                ),
+                child: const Text('Delete deck'),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

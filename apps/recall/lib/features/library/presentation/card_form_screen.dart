@@ -9,6 +9,7 @@ import '../domain/validation.dart';
 import 'library_controller.dart';
 import 'widgets/character_count.dart';
 import 'widgets/deleted_snackbar.dart';
+import 'widgets/unsaved_changes_guard.dart';
 
 class CardFormScreen extends ConsumerStatefulWidget {
   const CardFormScreen({super.key, required this.deckId, this.cardId});
@@ -29,6 +30,13 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
   bool _saving = false;
   String? _frontError;
   String? _backError;
+  final FocusNode _frontFocus = FocusNode();
+  final FocusNode _backFocus = FocusNode();
+  final GlobalKey<UnsavedChangesGuardState> _guard =
+      GlobalKey<UnsavedChangesGuardState>();
+  String _initialFront = '';
+  String _initialBack = '';
+  bool _leavingAfterDelete = false;
 
   bool get _isEditing => widget.cardId != null;
 
@@ -45,6 +53,8 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
     _back.removeListener(_onDraftChanged);
     _front.dispose();
     _back.dispose();
+    _frontFocus.dispose();
+    _backFocus.dispose();
     super.dispose();
   }
 
@@ -72,8 +82,22 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
     _applying = true;
     _front.text = card.front;
     _back.text = card.back;
+    _initialFront = card.front;
+    _initialBack = card.back;
     _applying = false;
     _hydrated = true;
+  }
+
+  /// True when the text differs from what the form opened with.
+  bool get _hasUnsavedChanges {
+    if (_leavingAfterDelete) {
+      return false;
+    }
+    return _front.text != _initialFront || _back.text != _initialBack;
+  }
+
+  void _leave() {
+    _guard.currentState?.allowLeave();
   }
 
   Future<void> _save() async {
@@ -85,6 +109,7 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
       _backError = backError;
     });
     if (frontError != null || backError != null || _saving) {
+      (frontError != null ? _frontFocus : _backFocus).requestFocus();
       return;
     }
     setState(() => _saving = true);
@@ -112,7 +137,12 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
         );
       }
       if (mounted) {
-        context.pop();
+        _leave();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            context.pop();
+          }
+        });
       }
     } catch (error) {
       if (mounted) {
@@ -158,6 +188,7 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
       return;
     }
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    setState(() => _leavingAfterDelete = true);
     context.pop();
     showCardDeletedSnackBar(
       messenger,
@@ -213,69 +244,76 @@ class _CardFormScreenState extends ConsumerState<CardFormScreen> {
 
   Widget _form(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(title: Text(_isEditing ? 'Edit card' : 'New card')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-        children: <Widget>[
-          TextField(
-            key: const Key('card-front'),
-            controller: _front,
-            textCapitalization: TextCapitalization.sentences,
-            minLines: 2,
-            maxLines: 6,
-            decoration: InputDecoration(
-              labelText: 'Front',
-              hintText: 'Prompt',
-              errorText: _frontError,
-              alignLabelWithHint: true,
-            ),
-          ),
-          const SizedBox(height: 8),
-          CharacterCount(
-            key: const Key('card-front-count'),
-            used: _front.text.length,
-            maxLength: CardText.maxLength,
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            key: const Key('card-back'),
-            controller: _back,
-            textCapitalization: TextCapitalization.sentences,
-            minLines: 2,
-            maxLines: 8,
-            decoration: InputDecoration(
-              labelText: 'Back',
-              hintText: 'Answer',
-              errorText: _backError,
-              alignLabelWithHint: true,
-            ),
-          ),
-          const SizedBox(height: 8),
-          CharacterCount(
-            key: const Key('card-back-count'),
-            used: _back.text.length,
-            maxLength: CardText.maxLength,
-          ),
-          const SizedBox(height: 20),
-          _CardPreview(front: _front.text, back: _back.text),
-          const SizedBox(height: 28),
-          FilledButton(
-            key: const Key('save-card'),
-            onPressed: _saving ? null : _save,
-            child: Text(_isEditing ? 'Save changes' : 'Save card'),
-          ),
-          if (_isEditing) ...<Widget>[
-            const SizedBox(height: 12),
-            TextButton(
-              onPressed: _saving ? null : _delete,
-              style: TextButton.styleFrom(
-                foregroundColor: theme.colorScheme.error,
+    return UnsavedChangesGuard(
+      key: _guard,
+      hasUnsavedChanges: _hasUnsavedChanges,
+      child: Scaffold(
+        appBar: AppBar(title: Text(_isEditing ? 'Edit card' : 'New card')),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+          children: <Widget>[
+            TextField(
+              key: const Key('card-front'),
+              controller: _front,
+              focusNode: _frontFocus,
+              autofocus: !_isEditing,
+              textCapitalization: TextCapitalization.sentences,
+              minLines: 2,
+              maxLines: 6,
+              decoration: InputDecoration(
+                labelText: 'Front',
+                hintText: 'Prompt',
+                errorText: _frontError,
+                alignLabelWithHint: true,
               ),
-              child: const Text('Delete card'),
             ),
+            const SizedBox(height: 8),
+            CharacterCount(
+              key: const Key('card-front-count'),
+              used: _front.text.length,
+              maxLength: CardText.maxLength,
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              key: const Key('card-back'),
+              controller: _back,
+              focusNode: _backFocus,
+              textCapitalization: TextCapitalization.sentences,
+              minLines: 2,
+              maxLines: 8,
+              decoration: InputDecoration(
+                labelText: 'Back',
+                hintText: 'Answer',
+                errorText: _backError,
+                alignLabelWithHint: true,
+              ),
+            ),
+            const SizedBox(height: 8),
+            CharacterCount(
+              key: const Key('card-back-count'),
+              used: _back.text.length,
+              maxLength: CardText.maxLength,
+            ),
+            const SizedBox(height: 20),
+            _CardPreview(front: _front.text, back: _back.text),
+            const SizedBox(height: 28),
+            FilledButton(
+              key: const Key('save-card'),
+              onPressed: _saving ? null : _save,
+              child: Text(_isEditing ? 'Save changes' : 'Save card'),
+            ),
+            if (_isEditing) ...<Widget>[
+              const SizedBox(height: 12),
+              TextButton(
+                onPressed: _saving ? null : _delete,
+                style: TextButton.styleFrom(
+                  foregroundColor: theme.colorScheme.error,
+                ),
+                child: const Text('Delete card'),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

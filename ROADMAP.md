@@ -26,7 +26,7 @@ Habit and study tracker. Pillar: polished UI, theming, and animation.
 
 Spaced-repetition flashcards. Pillar: state management, navigation, and forms.
 
-**Status:** Started 3 December 2026. The core landed that day. A 7 December 2026 polish added review undo, sitting resume, delete restore, and a live card preview. A 10 December 2026 polish sends summary back navigation to deck detail and adds swipe-to-delete on the card list. The phase is not complete; it stays open through 14 December 2026.
+**Status:** Started 3 December 2026. The core landed that day. A 7 December 2026 polish added review undo, sitting resume, delete restore, and a live card preview. A 10 December 2026 polish sends summary back navigation to deck detail and adds swipe-to-delete on the card list. A 14 December 2026 pass added deck search, filter, and sort kept in Riverpod, swipe-to-delete for decks on the deck list with undo, an unsaved-changes guard and keyboard focus on the forms, and a sitting that follows cards added or deleted in its deck. The phase is complete on 14 December 2026. FieldNotes starts 15 December 2026. Screenshots remain for the February polish pass.
 
 - Deck list with a real empty state, deck detail, and create / edit / delete for decks and cards
 - Validated forms: deck name required, card front and back required, field errors clear as the text becomes valid
@@ -40,7 +40,11 @@ Spaced-repetition flashcards. Pillar: state management, navigation, and forms.
 - Stats (due today, reviews, Monday-start week, retention) and a `go_router` deep link at `/decks/:id`
 - SharedPreferences for the library and theme mode. Three sample decks ship on first launch and can be deleted
 - Unit and widget tests, and a path-filtered GitHub Actions workflow. No golden tests
-- About five screens. Out of scope: accounts, shared decks, AI-generated cards. Still ahead in this window: polish only. Screenshots stay in the February pass
+- Deck search by name or description, All decks and Due today filters, and sorting by date added, name, or most due first. The search, filter, and sort are kept in Riverpod while a deck or Stats is open. No match shows its own message with Show all decks
+- Swiping a deck on the deck list deletes it with undo, using the same snackbar and restore as the confirmed delete
+- The deck and card forms ask before leaving with unsaved changes. A new form focuses its first field, Next on the deck name moves to the description, and a failed save focuses the first invalid field
+- A sitting in progress follows its deck: a deleted card leaves the queue with its ratings in that sitting, and a restored or newly added due card joins the end. A deleted deck keeps its sitting for undo
+- About five screens. Out of scope: accounts, shared decks, AI-generated cards. Screenshots stay in the February pass
 
 ## Phase 3 — FieldNotes (15 Dec 2026 – 4 Jan 2027)
 

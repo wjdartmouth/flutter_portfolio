@@ -189,6 +189,54 @@ class ReviewSession {
     );
   }
 
+  /// Brings a sitting back in line with the library after cards changed.
+  ///
+  /// Cards that left the deck, in [removedCardIds], drop out of the queue and
+  /// take their ratings in this sitting with them, so an undone rating can
+  /// never bring back a card that no longer exists. Cards in [addedCardIds]
+  /// that are due join the end of the queue, unless they were already rated.
+  ///
+  /// If the current card is removed, the next card starts with its answer
+  /// hidden. Returns this sitting unchanged when nothing needs to move.
+  ReviewSession reconcile({
+    required Set<String> removedCardIds,
+    required List<String> addedCardIds,
+  }) {
+    final Set<String> rated = <String>{
+      for (final ReviewOutcome outcome in outcomes) outcome.cardId,
+    };
+    final List<String> keptQueue = <String>[
+      for (final String id in queue)
+        if (!removedCardIds.contains(id)) id,
+    ];
+    final List<ReviewOutcome> keptOutcomes = <ReviewOutcome>[
+      for (final ReviewOutcome outcome in outcomes)
+        if (!removedCardIds.contains(outcome.cardId)) outcome,
+    ];
+    final Set<String> present = <String>{...keptQueue, ...rated};
+    final List<String> joined = <String>[
+      for (final String id in addedCardIds)
+        if (!present.contains(id) && !removedCardIds.contains(id)) id,
+    ];
+    if (keptQueue.length == queue.length &&
+        keptOutcomes.length == outcomes.length &&
+        joined.isEmpty) {
+      return this;
+    }
+    final bool currentGone =
+        queue.isNotEmpty && removedCardIds.contains(queue.first);
+    return ReviewSession(
+      deckId: deckId,
+      queue: <String>[...keptQueue, ...joined],
+      requeued: <String>{
+        for (final String id in requeued)
+          if (!removedCardIds.contains(id)) id,
+      },
+      revealed: currentGone ? false : revealed,
+      outcomes: keptOutcomes,
+    );
+  }
+
   /// Reverses the latest [rate] and reveals that card so it can be rated again.
   ///
   /// A first Again both appended the card and marked it in [requeued]; undo

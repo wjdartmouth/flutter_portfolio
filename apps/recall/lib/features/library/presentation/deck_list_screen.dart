@@ -1,13 +1,21 @@
+import 'package:flutter/semantics.dart';
+
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/providers.dart';
 import '../../../shared/utils/calendar_date.dart';
+import '../../../shared/utils/motion.dart';
 import '../../../shared/widgets/status_views.dart';
 import '../domain/deck.dart';
+import '../domain/deck_browser.dart';
 import '../domain/library_snapshot.dart';
+import 'deck_browser_controller.dart';
 import 'library_controller.dart';
+import 'widgets/deleted_snackbar.dart';
 import 'widgets/empty_decks.dart';
 import 'widgets/theme_mode_button.dart';
 
@@ -43,14 +51,107 @@ class DeckListScreen extends ConsumerWidget {
   }
 }
 
-class _DeckList extends ConsumerWidget {
+class _DeckList extends ConsumerStatefulWidget {
   const _DeckList({required this.snapshot, required this.today});
 
   final LibrarySnapshot snapshot;
   final DateTime today;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_DeckList> createState() => _DeckListState();
+}
+
+class _DeckListState extends ConsumerState<_DeckList> {
+  /// Decks swiped away whose delete has not finished yet.
+  final Set<String> _hidden = <String>{};
+  Set<String> _seen = <String>{};
+  late final TextEditingController _search;
+
+  @override
+  void initState() {
+    super.initState();
+    _seen = _ids(widget.snapshot);
+    _search = TextEditingController(text: ref.read(deckBrowserProvider).query);
+  }
+
+  @override
+  void didUpdateWidget(_DeckList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final Set<String> ids = _ids(widget.snapshot);
+    _hidden.removeWhere((String id) => ids.contains(id) && !_seen.contains(id));
+    _seen = ids;
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Set<String> _ids(LibrarySnapshot snapshot) {
+    return snapshot.decks.map((Deck deck) => deck.id).toSet();
+  }
+
+  Future<void> _deleteDeck(Deck deck) async {
+    final LibraryController controller = ref.read(
+      libraryControllerProvider.notifier,
+    );
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    try {
+      final DeckDeletion? deletion = await controller.deleteDeck(deck.id);
+      if (!mounted) {
+        return;
+      }
+      if (deletion == null) {
+        _showDeck(deck.id);
+        return;
+      }
+      showDeckDeletedSnackBar(
+        messenger,
+        controller: controller,
+        deletion: deletion,
+      );
+    } catch (error) {
+      _showDeck(deck.id);
+      if (mounted) {
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              behavior: SnackBarBehavior.floating,
+              content: Text('Could not delete the deck.'),
+            ),
+          );
+      }
+    }
+  }
+
+  void _showDeck(String id) {
+    if (!mounted) {
+      return;
+    }
+    setState(() => _hidden.remove(id));
+  }
+
+  void _clearSearch() {
+    _search.clear();
+    ref.read(deckBrowserProvider.notifier).setQuery('');
+  }
+
+  void _showAll() {
+    _search.clear();
+    ref.read(deckBrowserProvider.notifier).clearNarrowing();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final LibrarySnapshot snapshot = widget.snapshot;
+    final DateTime today = widget.today;
+    final DeckBrowser browser = ref.watch(deckBrowserProvider);
+    final List<DeckEntry> visible = <DeckEntry>[
+      for (final DeckEntry entry in ref.watch(visibleDecksProvider))
+        if (!_hidden.contains(entry.deck.id)) entry,
+    ];
     final int due = snapshot.decks.fold<int>(0, (int total, Deck deck) {
       return total + snapshot.dueCount(deck.id, today);
     });
@@ -89,29 +190,184 @@ class _DeckList extends ConsumerWidget {
               hasScrollBody: false,
               child: EmptyDecks(onAdd: () => context.push('/decks/new')),
             )
-          else
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
-              sliver: SliverList.separated(
-                itemCount: snapshot.decks.length,
-                separatorBuilder: (BuildContext context, int index) {
-                  return const SizedBox(height: 12);
-                },
-                itemBuilder: (BuildContext context, int index) {
-                  final Deck deck = snapshot.decks[index];
-                  final int cards = snapshot.cardsIn(deck.id).length;
-                  final int deckDue = snapshot.dueCount(deck.id, today);
-                  return _DeckTile(
-                    deck: deck,
-                    cardCount: cards,
-                    dueCount: deckDue,
-                    onOpen: () => context.push('/decks/${deck.id}'),
-                  );
-                },
+          else ...<Widget>[
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                child: _BrowserControls(
+                  browser: browser,
+                  search: _search,
+                  onQuery: (String value) {
+                    ref.read(deckBrowserProvider.notifier).setQuery(value);
+                  },
+                  onClearQuery: _clearSearch,
+                  onFilter: (DeckFilter filter) {
+                    ref.read(deckBrowserProvider.notifier).setFilter(filter);
+                  },
+                  onSort: (DeckSort sort) {
+                    ref.read(deckBrowserProvider.notifier).setSort(sort);
+                  },
+                ),
               ),
             ),
+            if (visible.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: _NoMatches(browser: browser, onShowAll: _showAll),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
+                sliver: SliverList.separated(
+                  itemCount: visible.length,
+                  separatorBuilder: (BuildContext context, int index) {
+                    return const SizedBox(height: 12);
+                  },
+                  itemBuilder: (BuildContext context, int index) {
+                    final DeckEntry entry = visible[index];
+                    final Deck deck = entry.deck;
+                    return _DismissibleDeck(
+                      key: ValueKey<String>('deck-${deck.id}'),
+                      deck: deck,
+                      onDismissed: () {
+                        setState(() => _hidden.add(deck.id));
+                        unawaited(_deleteDeck(deck));
+                      },
+                      child: _DeckTile(
+                        deck: deck,
+                        cardCount: entry.cardCount,
+                        dueCount: entry.dueCount,
+                        onOpen: () => context.push('/decks/${deck.id}'),
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
         ],
       ),
+    );
+  }
+}
+
+class _BrowserControls extends StatelessWidget {
+  const _BrowserControls({
+    required this.browser,
+    required this.search,
+    required this.onQuery,
+    required this.onClearQuery,
+    required this.onFilter,
+    required this.onSort,
+  });
+
+  final DeckBrowser browser;
+  final TextEditingController search;
+  final ValueChanged<String> onQuery;
+  final VoidCallback onClearQuery;
+  final ValueChanged<DeckFilter> onFilter;
+  final ValueChanged<DeckSort> onSort;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        TextField(
+          key: const Key('deck-search'),
+          controller: search,
+          textInputAction: TextInputAction.search,
+          onChanged: onQuery,
+          onTapOutside: (PointerDownEvent _) {
+            FocusManager.instance.primaryFocus?.unfocus();
+          },
+          decoration: InputDecoration(
+            hintText: 'Search decks',
+            prefixIcon: const Icon(Icons.search_rounded),
+            suffixIcon: browser.query.isEmpty
+                ? null
+                : IconButton(
+                    key: const Key('deck-search-clear'),
+                    tooltip: 'Clear search',
+                    onPressed: onClearQuery,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: <Widget>[
+                  for (final DeckFilter filter in DeckFilter.values)
+                    ChoiceChip(
+                      key: Key('deck-filter-${filter.name}'),
+                      label: Text(filter.label),
+                      selected: browser.filter == filter,
+                      onSelected: (bool _) => onFilter(filter),
+                    ),
+                ],
+              ),
+            ),
+            PopupMenuButton<DeckSort>(
+              key: const Key('deck-sort'),
+              tooltip: 'Sort decks: ${browser.sort.label}',
+              initialValue: browser.sort,
+              onSelected: onSort,
+              itemBuilder: (BuildContext context) {
+                return <PopupMenuEntry<DeckSort>>[
+                  for (final DeckSort sort in DeckSort.values)
+                    CheckedPopupMenuItem<DeckSort>(
+                      key: Key('deck-sort-${sort.name}'),
+                      value: sort,
+                      checked: browser.sort == sort,
+                      child: Text(sort.label),
+                    ),
+                ];
+              },
+              icon: Icon(
+                Icons.sort_rounded,
+                color: browser.sort == DeckSort.added
+                    ? null
+                    : theme.colorScheme.primary,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _NoMatches extends StatelessWidget {
+  const _NoMatches({required this.browser, required this.onShowAll});
+
+  final DeckBrowser browser;
+  final VoidCallback onShowAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final String query = browser.query.trim();
+    final String title;
+    final String body;
+    if (query.isNotEmpty && browser.filter == DeckFilter.due) {
+      title = 'No decks with due cards match';
+      body = 'Nothing due today matches "$query".';
+    } else if (query.isNotEmpty) {
+      title = 'No matching decks';
+      body = 'No deck name or description matches "$query".';
+    } else {
+      title = 'Nothing is due';
+      body = 'No deck has a card due today.';
+    }
+    return MessageView(
+      title: title,
+      body: body,
+      actionLabel: 'Show all decks',
+      onAction: onShowAll,
     );
   }
 }
@@ -147,6 +403,80 @@ class _Header extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Swipe left to delete a deck, with undo from the snackbar.
+class _DismissibleDeck extends StatelessWidget {
+  const _DismissibleDeck({
+    super.key,
+    required this.deck,
+    required this.onDismissed,
+    required this.child,
+  });
+
+  final Deck deck;
+  final VoidCallback onDismissed;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool reduce = AppMotion.reduce(context);
+    return Semantics(
+      customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
+        CustomSemanticsAction(label: 'Delete ${deck.name}'): onDismissed,
+      },
+      child: Dismissible(
+        key: ValueKey<String>('dismiss-deck-${deck.id}'),
+        direction: DismissDirection.endToStart,
+        movementDuration: AppMotion.duration(
+          context,
+          const Duration(milliseconds: 200),
+        ),
+        resizeDuration: reduce ? null : const Duration(milliseconds: 280),
+        background: const _DeleteBackdrop(),
+        onDismissed: (DismissDirection _) => onDismissed(),
+        child: child,
+      ),
+    );
+  }
+}
+
+class _DeleteBackdrop extends StatelessWidget {
+  const _DeleteBackdrop();
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: scheme.errorContainer,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(
+                Icons.delete_outline_rounded,
+                color: scheme.onErrorContainer,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Delete',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: scheme.onErrorContainer,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

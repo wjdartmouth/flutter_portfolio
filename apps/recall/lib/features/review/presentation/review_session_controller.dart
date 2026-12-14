@@ -17,8 +17,63 @@ final reviewSessionProvider =
 class ReviewSessionController extends Notifier<ReviewSession?> {
   bool _busy = false;
 
+  /// The deck's card ids as of the last time the sitting was checked.
+  Set<String>? _knownCards;
+
   @override
-  ReviewSession? build() => null;
+  ReviewSession? build() {
+    ref.listen<AsyncValue<LibrarySnapshot>>(libraryControllerProvider, (
+      AsyncValue<LibrarySnapshot>? previous,
+      AsyncValue<LibrarySnapshot> next,
+    ) {
+      final LibrarySnapshot? library = next.asData?.value;
+      if (library != null) {
+        _syncWithLibrary(library);
+      }
+    });
+    return null;
+  }
+
+  /// Follows edits made while a sitting is open or waiting to resume.
+  ///
+  /// A deleted card leaves the queue. A card added to the deck joins it when
+  /// it is due. While the deck itself is missing, the sitting is kept as it
+  /// is, so undoing a deck delete brings the sitting back unchanged.
+  void _syncWithLibrary(LibrarySnapshot library) {
+    final ReviewSession? session = state;
+    if (session == null) {
+      _knownCards = null;
+      return;
+    }
+    if (session.isComplete || library.deck(session.deckId) == null) {
+      return;
+    }
+    final Set<String> ids = _cardIds(library, session.deckId);
+    final Set<String> known = _knownCards ?? ids;
+    _knownCards = ids;
+    final DateTime day = _now;
+    final List<String> added = <String>[
+      for (final Flashcard card in library.cardsIn(session.deckId))
+        if (!known.contains(card.id) && card.schedule.isDueOn(day)) card.id,
+    ];
+    final ReviewSession next = session.reconcile(
+      removedCardIds: <String>{
+        for (final String id in <String>{...session.queue, ...known})
+          if (!ids.contains(id)) id,
+      },
+      addedCardIds: added,
+    );
+    if (!identical(next, session)) {
+      state = next;
+    }
+  }
+
+  static Set<String> _cardIds(LibrarySnapshot library, String deckId) {
+    return <String>{
+      for (final Flashcard card in library.cards)
+        if (card.deckId == deckId) card.id,
+    };
+  }
 
   DateTime get _now => ref.read(clockProvider)();
 
@@ -31,6 +86,13 @@ class ReviewSessionController extends Notifier<ReviewSession?> {
   void ensureStarted(String deckId) {
     final ReviewSession? current = state;
     if (current != null && current.deckId == deckId && !current.isComplete) {
+      final LibrarySnapshot? library = ref
+          .read(libraryControllerProvider)
+          .asData
+          ?.value;
+      if (library != null) {
+        _syncWithLibrary(library);
+      }
       return;
     }
     final LibrarySnapshot? library = ref
@@ -45,6 +107,7 @@ class ReviewSessionController extends Notifier<ReviewSession?> {
       cards: library.cards,
       today: _now,
     );
+    _knownCards = _cardIds(library, deckId);
   }
 
   void reveal() {

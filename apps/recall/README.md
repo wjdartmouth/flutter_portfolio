@@ -7,7 +7,7 @@ Spaced-repetition flashcards.
 | **Pillar** | State management, navigation, and forms |
 | **Window** | 1–14 December 2026 |
 | **Package** | `recall` |
-| **Status** | Core started 3 December 2026. A 7 December 2026 polish added undo for the last rating, resume for an in-progress sitting, undo for deck and card deletion, and a live card preview. A 10 December 2026 polish sends summary back navigation to deck detail and adds swipe-to-delete on the card list. The phase is still open through 14 December. |
+| **Status** | Core started 3 December 2026. A 7 December 2026 polish added undo for the last rating, resume for an in-progress sitting, undo for deck and card deletion, and a live card preview. A 10 December 2026 polish sends summary back navigation to deck detail and adds swipe-to-delete on the card list. A 14 December 2026 pass adds deck search, filter, and sort kept in Riverpod, swipe-to-delete for decks on the deck list, an unsaved-changes guard with better keyboard focus on the forms, and a sitting that follows cards added or deleted in its deck. The phase is complete on 14 December 2026. FieldNotes starts 15 December 2026. Screenshots wait for the February polish pass. |
 | **Adds** | Riverpod for the library and the review sitting, `go_router` including `/decks/:id`, and validated deck and card forms |
 | **Screens** | Five: deck list, deck detail with the card editor, review, session summary, stats. Theme is a compact control on Decks and Stats, not a sixth screen. |
 
@@ -19,7 +19,7 @@ flutter pub get
 flutter run
 ```
 
-Requires the current stable Flutter SDK. The first launch seeds three decks (Flutter foundations, SM-2 in one sitting, Office Japanese). Delete them from a deck's app bar; an empty library stays empty.
+Requires the current stable Flutter SDK. The first launch seeds three decks (Flutter foundations, SM-2 in one sitting, Office Japanese). Delete them from a deck's app bar, or swipe a deck left on the deck list; an empty library stays empty.
 
 ```bash
 flutter analyze --no-fatal-infos
@@ -88,6 +88,14 @@ Accounts, shared decks, AI-generated cards, and Drift. Screenshots wait for the 
 
 ## Tests
 
-Unit tests cover SM-2, the review sitting (including the one-time Again requeue and undo of a first Again, a second Again, a pass, and an empty sitting), form validation, stats, revert of a saved rating, restore of a deleted deck or card at its old index, and the seeded SharedPreferences library. Widget tests cover the empty deck list, creating a deck and a card with field errors that clear, deleting a deck, undoing a deck or card delete from the snackbar, swiping a card away and restoring it in place, a review through the summary, undoing a rating in the sitting and from the summary, leaving the summary with the back button for deck detail, resuming a sitting after leaving, the card form preview and character counts, a `/decks/:id` deep link, and loading and error states. There are no golden tests.
+Unit tests cover SM-2, the review sitting (including the one-time Again requeue and undo of a first Again, a second Again, a pass, and an empty sitting), form validation, stats, revert of a saved rating, restore of a deleted deck or card at its old index, and the seeded SharedPreferences library. Widget tests cover the empty deck list, creating a deck and a card with field errors that clear, deleting a deck, undoing a deck or card delete from the snackbar, swiping a card away and restoring it in place, a review through the summary, undoing a rating in the sitting and from the summary, leaving the summary with the back button for deck detail, resuming a sitting after leaving, the card form preview and character counts, a `/decks/:id` deep link, and loading and error states. Added on 14 December 2026: unit tests for deck search, filter, and sort and for reconciling a sitting with its deck; notifier tests for a sitting that follows deleted, restored, and added cards; widget tests for search, filter, sort, and the kept browser state, swiping a deck away with undo, the unsaved-changes prompt on both forms, and a resumed sitting after a card was deleted. There are no golden tests.
+
+## Deck list, forms, and sittings (14 December 2026)
+
+The deck list has a search field, All decks and Due today chips, and a sort menu with Date added, Name, and Most due first. Search matches a deck name or description, ignoring case. The search, filter, and sort live in a Riverpod notifier, and a derived provider applies them, so they stay put while a deck is open or the Stats tab is shown. When nothing matches, the list explains why and offers Show all decks, which is separate from the empty library state. Swiping a deck left on the deck list deletes it right away and shows the same "{name} deleted." snackbar with Undo as the confirmed delete. Undo puts the deck, its cards, and its review records back at the original index. Screen readers get a Delete action on each deck, and the swipe follows system Reduce Motion.
+
+The deck and card forms ask "Discard changes?" before the system back gesture or the app bar back button leaves a form with edits that were not saved. Keep editing stays on the form; Discard leaves. A form that was not changed, or was typed back to its original text, leaves without asking. Saving and deleting leave without asking. A new deck or card form focuses its first field. On the deck form, the keyboard's Next moves from the name to the description. A failed save moves focus to the first field with an error.
+
+A sitting in progress follows its deck. A card deleted from the deck, including by swipe, leaves the queue, and its ratings in that sitting go with it, so undo of a rating cannot bring back a missing card. Undoing the card delete, or adding a new due card to the deck, puts that card at the end of the queue. If the current card is removed, the next card starts with its answer hidden. A deleted deck keeps its sitting as it was, so undoing the deck delete restores the sitting too. A finished sitting is not changed.
 
 Deleting a deck asks for confirmation, then shows a snackbar with Undo. Deleting a card from its form asks for confirmation too. Swiping a card on deck detail deletes it immediately, with the same "Card deleted." snackbar and Undo. Cancel on a confirmed delete leaves the library as it was. Undo puts the deck (and its cards and review records) or the card (and its records) back at the original index. The swipe follows system Reduce Motion. The card form shows a compact preview of the front and back while typing, with a placeholder when a side is blank, plus used and remaining counts against the 500-character limit. The deck form shows the same kind of count for the name and description.
