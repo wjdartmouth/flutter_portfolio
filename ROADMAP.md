@@ -50,6 +50,8 @@ Spaced-repetition flashcards. Pillar: state management, navigation, and forms.
 
 Offline-first learning journal. Pillar: local database and persistence. The window is longer because it overlaps the late-December holidays.
 
+**Status:** Started 17 December 2026. The core landed that day: a Drift (SQLite) database behind a repository, notes with tags, pin, and soft delete with undo, SQLite FTS5 full-text search with highlighted results, tag browsing, renaming, and deletion, and Settings with a persisted theme mode and storage counts. The schema uses stable ids, created and updated timestamps, and soft-delete tombstones so sync could be added later without a rewrite. Screenshots remain for the February polish pass.
+
 - Notes with tags and full-text search
 - Drift (SQLite) behind a repository, local database as the source of truth
 - Architecture that could accept sync later without a rewrite

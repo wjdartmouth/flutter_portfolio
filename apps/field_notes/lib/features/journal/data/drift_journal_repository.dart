@@ -1,0 +1,568 @@
+import 'package:drift/drift.dart';
+
+import '../../../app/id_generator.dart';
+import '../domain/note.dart';
+import '../domain/note_draft.dart';
+import '../domain/note_sort.dart';
+import '../domain/search_hit.dart';
+import '../domain/search_query.dart';
+import '../domain/validation.dart';
+import 'app_database.dart';
+import 'journal_repository.dart';
+import 'sample_notes.dart';
+
+/// [JournalRepository] backed by the Drift [AppDatabase].
+///
+/// Deletes are soft: rows get a `deleted_at` stamp and stay as tombstones.
+/// Tag links work the same way, so re-adding a tag revives its old link row.
+class DriftJournalRepository implements JournalRepository {
+  DriftJournalRepository(
+    this._db, {
+    DateTime Function()? clock,
+    IdGenerator? ids,
+  }) : _clock = clock ?? DateTime.now,
+       _ids = ids ?? IdGenerator();
+
+  static const String seededKey = 'seeded.v1';
+
+  final AppDatabase _db;
+  final DateTime Function() _clock;
+  final IdGenerator _ids;
+
+  Set<ResultSetImplementation> get _allTables => <ResultSetImplementation>{
+    _db.notes,
+    _db.tags,
+    _db.noteTags,
+  };
+
+  // ---------------------------------------------------------------- notes
+
+  @override
+  Stream<List<Note>> watchNotes({
+    NoteSort sort = NoteSort.updated,
+    String? tagId,
+  }) {
+    final String order = switch (sort) {
+      NoteSort.updated => 'n.updated_at DESC, n.created_at DESC',
+      NoteSort.created => 'n.created_at DESC',
+      NoteSort.title => 'n.title COLLATE NOCASE ASC, n.updated_at DESC',
+    };
+    final String tagClause = tagId == null
+        ? ''
+        : '''
+  AND EXISTS (
+    SELECT 1 FROM note_tags f
+     WHERE f.note_id = n.id AND f.tag_id = ? AND f.deleted_at IS NULL
+  )''';
+    return _db
+        .customSelect(
+          '''
+SELECT n.* FROM notes n
+ WHERE n.deleted_at IS NULL$tagClause
+ ORDER BY n.pinned DESC, $order''',
+          variables: <Variable<Object>>[
+            if (tagId != null) Variable<String>(tagId),
+          ],
+          readsFrom: _allTables,
+        )
+        .watch()
+        .asyncMap(_withTags);
+  }
+
+  @override
+  Stream<Note?> watchNote(String id) {
+    return _db
+        .customSelect(
+          'SELECT n.* FROM notes n WHERE n.id = ? AND n.deleted_at IS NULL',
+          variables: <Variable<Object>>[Variable<String>(id)],
+          readsFrom: _allTables,
+        )
+        .watch()
+        .asyncMap((List<QueryRow> rows) async {
+          final List<Note> notes = await _withTags(rows);
+          return notes.isEmpty ? null : notes.first;
+        });
+  }
+
+  @override
+  Future<Note?> findNote(String id) async {
+    final List<QueryRow> rows = await _db
+        .customSelect(
+          'SELECT n.* FROM notes n WHERE n.id = ? AND n.deleted_at IS NULL',
+          variables: <Variable<Object>>[Variable<String>(id)],
+        )
+        .get();
+    final List<Note> notes = await _withTags(rows);
+    return notes.isEmpty ? null : notes.first;
+  }
+
+  @override
+  Future<String> createNote(NoteDraft draft) async {
+    _checkDraft(draft);
+    final String id = _ids.next('note');
+    final DateTime now = _clock();
+    await _db.transaction(() async {
+      await _db
+          .into(_db.notes)
+          .insert(
+            NotesCompanion.insert(
+              id: id,
+              title: draft.title.trim(),
+              body: Value<String>(draft.body.trim()),
+              pinned: Value<bool>(draft.pinned),
+              createdAt: now,
+              updatedAt: now,
+            ),
+          );
+      await _setNoteTags(id, draft.tagNames, now);
+    });
+    return id;
+  }
+
+  @override
+  Future<void> updateNote(String id, NoteDraft draft) async {
+    _checkDraft(draft);
+    final DateTime now = _clock();
+    await _db.transaction(() async {
+      final int changed =
+          await (_db.update(_db.notes)..where(
+                ($NotesTable n) => n.id.equals(id) & n.deletedAt.isNull(),
+              ))
+              .write(
+                NotesCompanion(
+                  title: Value<String>(draft.title.trim()),
+                  body: Value<String>(draft.body.trim()),
+                  pinned: Value<bool>(draft.pinned),
+                  updatedAt: Value<DateTime>(now),
+                ),
+              );
+      if (changed == 0) {
+        throw StateError('Note not found.');
+      }
+      await _setNoteTags(id, draft.tagNames, now);
+    });
+  }
+
+  @override
+  Future<void> setPinned(String id, bool pinned) async {
+    await (_db.update(
+      _db.notes,
+    )..where(($NotesTable n) => n.id.equals(id) & n.deletedAt.isNull())).write(
+      NotesCompanion(
+        pinned: Value<bool>(pinned),
+        updatedAt: Value<DateTime>(_clock()),
+      ),
+    );
+  }
+
+  @override
+  Future<void> deleteNote(String id) async {
+    await (_db.update(_db.notes)
+          ..where(($NotesTable n) => n.id.equals(id) & n.deletedAt.isNull()))
+        .write(NotesCompanion(deletedAt: Value<DateTime?>(_clock())));
+  }
+
+  @override
+  Future<void> restoreNote(String id) async {
+    await (_db.update(_db.notes)..where(($NotesTable n) => n.id.equals(id)))
+        .write(const NotesCompanion(deletedAt: Value<DateTime?>(null)));
+  }
+
+  // --------------------------------------------------------------- search
+
+  @override
+  Stream<List<SearchHit>> watchSearch(String query, {String? tagId}) {
+    final String? match = SearchQuery.toFts(query);
+    if (match == null) {
+      return Stream<List<SearchHit>>.value(const <SearchHit>[]);
+    }
+    final String tagClause = tagId == null
+        ? ''
+        : '''
+  AND EXISTS (
+    SELECT 1 FROM note_tags f
+     WHERE f.note_id = n.id AND f.tag_id = ? AND f.deleted_at IS NULL
+  )''';
+    return _db
+        .customSelect(
+          '''
+SELECT n.*,
+       highlight(${AppDatabase.ftsTable}, 0, ?, ?) AS hl_title,
+       snippet(${AppDatabase.ftsTable}, 1, ?, ?, '…', 18) AS hl_body
+  FROM ${AppDatabase.ftsTable}
+  JOIN notes n ON n.rowid = ${AppDatabase.ftsTable}.rowid
+ WHERE ${AppDatabase.ftsTable} MATCH ?
+   AND n.deleted_at IS NULL$tagClause
+ ORDER BY bm25(${AppDatabase.ftsTable}, 4.0, 1.0, 2.0), n.updated_at DESC''',
+          variables: <Variable<Object>>[
+            const Variable<String>(highlightStart),
+            const Variable<String>(highlightEnd),
+            const Variable<String>(highlightStart),
+            const Variable<String>(highlightEnd),
+            Variable<String>(match),
+            if (tagId != null) Variable<String>(tagId),
+          ],
+          readsFrom: _allTables,
+        )
+        .watch()
+        .asyncMap((List<QueryRow> rows) async {
+          final List<Note> notes = await _withTags(rows);
+          return <SearchHit>[
+            for (var i = 0; i < rows.length; i++)
+              SearchHit(
+                note: notes[i],
+                title: parseHighlights(rows[i].read<String>('hl_title')),
+                snippet: _snippet(rows[i].read<String>('hl_body'), notes[i]),
+              ),
+          ];
+        });
+  }
+
+  /// The body excerpt. When only the title or tags matched, SQLite returns
+  /// the start of the body without markers, which is still a useful preview.
+  List<TextSegment> _snippet(String marked, Note note) {
+    if (marked.trim().isEmpty) {
+      return <TextSegment>[TextSegment(note.preview)];
+    }
+    return parseHighlights(marked.replaceAll('\n', ' '));
+  }
+
+  // ----------------------------------------------------------------- tags
+
+  @override
+  Stream<List<TagWithCount>> watchTags() {
+    return _db
+        .customSelect('''
+SELECT t.id, t.name,
+       (SELECT count(*) FROM note_tags nt
+          JOIN notes n ON n.id = nt.note_id
+         WHERE nt.tag_id = t.id
+           AND nt.deleted_at IS NULL
+           AND n.deleted_at IS NULL) AS note_count
+  FROM tags t
+ WHERE t.deleted_at IS NULL
+ ORDER BY t.name COLLATE NOCASE ASC''', readsFrom: _allTables)
+        .watch()
+        .map(
+          (List<QueryRow> rows) => <TagWithCount>[
+            for (final QueryRow row in rows)
+              TagWithCount(
+                tag: Tag(
+                  id: row.read<String>('id'),
+                  name: row.read<String>('name'),
+                ),
+                noteCount: row.read<int>('note_count'),
+              ),
+          ],
+        );
+  }
+
+  @override
+  Stream<Tag?> watchTag(String id) {
+    return (_db.select(_db.tags)
+          ..where(($TagsTable t) => t.id.equals(id) & t.deletedAt.isNull()))
+        .watchSingleOrNull()
+        .map(
+          (TagRow? row) => row == null ? null : Tag(id: row.id, name: row.name),
+        );
+  }
+
+  @override
+  Future<void> renameTag(String id, String name) async {
+    final String? error = TagName.validate(name);
+    if (error != null) {
+      throw ArgumentError(error);
+    }
+    final String clean = TagName.normalize(name);
+    final String key = TagName.key(clean);
+    final DateTime now = _clock();
+    await _db.transaction(() async {
+      final TagRow? current =
+          await (_db.select(_db.tags)..where(
+                ($TagsTable t) => t.id.equals(id) & t.deletedAt.isNull(),
+              ))
+              .getSingleOrNull();
+      if (current == null) {
+        throw StateError('Tag not found.');
+      }
+      final TagRow? other =
+          await (_db.select(_db.tags)..where(
+                ($TagsTable t) =>
+                    t.normalizedName.equals(key) &
+                    t.deletedAt.isNull() &
+                    t.id.equals(id).not(),
+              ))
+              .getSingleOrNull();
+      if (other == null) {
+        await (_db.update(
+          _db.tags,
+        )..where(($TagsTable t) => t.id.equals(id))).write(
+          TagsCompanion(
+            name: Value<String>(clean),
+            normalizedName: Value<String>(key),
+            updatedAt: Value<DateTime>(now),
+          ),
+        );
+        return;
+      }
+      // Merge into the tag that already has this name.
+      final List<NoteTagRow> links = await (_db.select(
+        _db.noteTags,
+      )..where(($NoteTagsTable nt) => nt.tagId.equals(id))).get();
+      for (final NoteTagRow link in links) {
+        if (link.deletedAt != null) {
+          continue;
+        }
+        await _link(link.noteId, other.id, now);
+      }
+      await _retireTag(id, now);
+    });
+  }
+
+  @override
+  Future<void> deleteTag(String id) async {
+    await _db.transaction(() => _retireTag(id, _clock()));
+  }
+
+  Future<void> _retireTag(String id, DateTime now) async {
+    await (_db.update(_db.noteTags)..where(
+          ($NoteTagsTable nt) => nt.tagId.equals(id) & nt.deletedAt.isNull(),
+        ))
+        .write(
+          NoteTagsCompanion(
+            deletedAt: Value<DateTime?>(now),
+            updatedAt: Value<DateTime>(now),
+          ),
+        );
+    await (_db.update(
+      _db.tags,
+    )..where(($TagsTable t) => t.id.equals(id) & t.deletedAt.isNull())).write(
+      TagsCompanion(
+        deletedAt: Value<DateTime?>(now),
+        updatedAt: Value<DateTime>(now),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------- stats
+
+  @override
+  Future<JournalStats> stats() => _statsQuery().getSingle().then(_readStats);
+
+  @override
+  Stream<JournalStats> watchStats() =>
+      _statsQuery().watchSingle().map(_readStats);
+
+  Selectable<QueryRow> _statsQuery() {
+    return _db.customSelect(
+      '''
+SELECT (SELECT count(*) FROM notes WHERE deleted_at IS NULL) AS notes,
+       (SELECT count(*) FROM notes WHERE deleted_at IS NOT NULL) AS deleted_notes,
+       (SELECT count(*) FROM tags WHERE deleted_at IS NULL) AS tags''',
+      readsFrom: _allTables,
+    );
+  }
+
+  JournalStats _readStats(QueryRow row) {
+    return JournalStats(
+      noteCount: row.read<int>('notes'),
+      deletedNoteCount: row.read<int>('deleted_notes'),
+      tagCount: row.read<int>('tags'),
+    );
+  }
+
+  // -------------------------------------------------------------- seeding
+
+  @override
+  Future<void> seedIfFirstLaunch() async {
+    await _db.transaction(() async {
+      final AppMetaData? seeded = await (_db.select(
+        _db.appMeta,
+      )..where(($AppMetaTable m) => m.key.equals(seededKey))).getSingleOrNull();
+      if (seeded != null) {
+        return;
+      }
+      final DateTime now = _clock();
+      for (final SampleNote sample in sampleNotes) {
+        final DateTime edited = now.subtract(Duration(days: sample.daysAgo));
+        final String id = _ids.next('note');
+        await _db
+            .into(_db.notes)
+            .insert(
+              NotesCompanion.insert(
+                id: id,
+                title: sample.title,
+                body: Value<String>(sample.body),
+                pinned: Value<bool>(sample.pinned),
+                createdAt: edited,
+                updatedAt: edited,
+              ),
+            );
+        await _setNoteTags(id, sample.tags, edited);
+      }
+      await _db
+          .into(_db.appMeta)
+          .insert(AppMetaCompanion.insert(key: seededKey, value: 'true'));
+    });
+  }
+
+  // -------------------------------------------------------------- helpers
+
+  void _checkDraft(NoteDraft draft) {
+    final String? titleError = NoteTitle.validate(draft.title);
+    if (titleError != null) {
+      throw ArgumentError(titleError);
+    }
+    final String? bodyError = NoteBody.validate(draft.body);
+    if (bodyError != null) {
+      throw ArgumentError(bodyError);
+    }
+    for (final String name in draft.tagNames) {
+      final String? tagError = TagName.validate(name);
+      if (tagError != null) {
+        throw ArgumentError(tagError);
+      }
+    }
+  }
+
+  /// Makes the note's live tags exactly [names]. Existing tags are reused by
+  /// case-insensitive name, a previously deleted tag with that name is
+  /// revived, and removed links are tombstoned.
+  Future<void> _setNoteTags(
+    String noteId,
+    List<String> names,
+    DateTime now,
+  ) async {
+    final Set<String> wanted = <String>{};
+    for (final String name in TagName.dedupe(names)) {
+      wanted.add(await _tagIdFor(name, now));
+    }
+    final List<NoteTagRow> existing = await (_db.select(
+      _db.noteTags,
+    )..where(($NoteTagsTable nt) => nt.noteId.equals(noteId))).get();
+    final Set<String> live = <String>{
+      for (final NoteTagRow link in existing)
+        if (link.deletedAt == null) link.tagId,
+    };
+    for (final String tagId in wanted.difference(live)) {
+      await _link(noteId, tagId, now);
+    }
+    for (final String tagId in live.difference(wanted)) {
+      await (_db.update(_db.noteTags)..where(
+            ($NoteTagsTable nt) =>
+                nt.noteId.equals(noteId) & nt.tagId.equals(tagId),
+          ))
+          .write(
+            NoteTagsCompanion(
+              deletedAt: Value<DateTime?>(now),
+              updatedAt: Value<DateTime>(now),
+            ),
+          );
+    }
+  }
+
+  Future<void> _link(String noteId, String tagId, DateTime now) async {
+    await _db
+        .into(_db.noteTags)
+        .insertOnConflictUpdate(
+          NoteTagsCompanion.insert(
+            noteId: noteId,
+            tagId: tagId,
+            createdAt: now,
+            updatedAt: now,
+            deletedAt: const Value<DateTime?>(null),
+          ),
+        );
+  }
+
+  Future<String> _tagIdFor(String name, DateTime now) async {
+    final String clean = TagName.normalize(name);
+    final String key = TagName.key(clean);
+    final List<TagRow> matches =
+        await (_db.select(_db.tags)
+              ..where(($TagsTable t) => t.normalizedName.equals(key))
+              ..orderBy(<OrderClauseGenerator<$TagsTable>>[
+                // Live tags first.
+                ($TagsTable t) => OrderingTerm.desc(t.deletedAt.isNull()),
+                ($TagsTable t) => OrderingTerm.desc(t.updatedAt),
+              ]))
+            .get();
+    for (final TagRow row in matches) {
+      if (row.deletedAt == null) {
+        return row.id;
+      }
+    }
+    if (matches.isNotEmpty) {
+      // Revive the most recently deleted tag with this name.
+      final TagRow revived = matches.last;
+      await (_db.update(
+        _db.tags,
+      )..where(($TagsTable t) => t.id.equals(revived.id))).write(
+        TagsCompanion(
+          name: Value<String>(clean),
+          deletedAt: const Value<DateTime?>(null),
+          updatedAt: Value<DateTime>(now),
+        ),
+      );
+      return revived.id;
+    }
+    final String id = _ids.next('tag');
+    await _db
+        .into(_db.tags)
+        .insert(
+          TagsCompanion.insert(
+            id: id,
+            name: clean,
+            normalizedName: key,
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+    return id;
+  }
+
+  Future<List<Note>> _withTags(List<QueryRow> rows) async {
+    if (rows.isEmpty) {
+      return const <Note>[];
+    }
+    final List<String> ids = <String>[
+      for (final QueryRow row in rows) row.read<String>('id'),
+    ];
+    final String placeholders = List<String>.filled(ids.length, '?').join(', ');
+    final List<QueryRow> tagRows = await _db
+        .customSelect(
+          '''
+SELECT nt.note_id, t.id, t.name
+  FROM note_tags nt
+  JOIN tags t ON t.id = nt.tag_id
+ WHERE nt.note_id IN ($placeholders)
+   AND nt.deleted_at IS NULL
+   AND t.deleted_at IS NULL
+ ORDER BY t.name COLLATE NOCASE ASC''',
+          variables: <Variable<Object>>[
+            for (final String id in ids) Variable<String>(id),
+          ],
+        )
+        .get();
+    final Map<String, List<Tag>> byNote = <String, List<Tag>>{};
+    for (final QueryRow row in tagRows) {
+      byNote
+          .putIfAbsent(row.read<String>('note_id'), () => <Tag>[])
+          .add(Tag(id: row.read<String>('id'), name: row.read<String>('name')));
+    }
+    return <Note>[
+      for (final QueryRow row in rows)
+        Note(
+          id: row.read<String>('id'),
+          title: row.read<String>('title'),
+          body: row.read<String>('body'),
+          pinned: row.read<bool>('pinned'),
+          createdAt: row.read<DateTime>('created_at'),
+          updatedAt: row.read<DateTime>('updated_at'),
+          tags: List<Tag>.unmodifiable(
+            byNote[row.read<String>('id')] ?? const <Tag>[],
+          ),
+        ),
+    ];
+  }
+}
