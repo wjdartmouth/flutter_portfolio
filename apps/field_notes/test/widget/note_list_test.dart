@@ -104,6 +104,33 @@ void main() {
     await closeFieldNotes(tester, journal);
   });
 
+  testWidgets('the chosen sort order is kept across a restart', (
+    WidgetTester tester,
+  ) async {
+    final TestJournal journal = await pumpFieldNotes(tester, seeded: true);
+
+    await tester.tap(find.byKey(const Key('sort-notes')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Title').last);
+    await tester.pumpAndSettle();
+    expect(await journal.sortPreferences.load(), NoteSort.title);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 1));
+
+    await pumpFieldNotes(
+      tester,
+      journal: journal,
+      sortPreferences: journal.sortPreferences,
+    );
+
+    await tester.tap(find.byKey(const Key('sort-notes')));
+    await tester.pumpAndSettle();
+    expect(find.text('Title  ✓'), findsOneWidget);
+
+    await closeFieldNotes(tester, journal);
+  });
+
   testWidgets('deleting every note shows the empty state again', (
     WidgetTester tester,
   ) async {

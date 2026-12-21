@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/providers.dart';
@@ -96,11 +97,31 @@ class SettingsScreen extends ConsumerWidget {
                 ),
               ),
             ),
+            const SizedBox(height: 8),
+            Card(
+              child: ListTile(
+                key: const Key('open-recently-deleted'),
+                leading: const Icon(Icons.delete_outline_rounded),
+                title: const Text('Recently Deleted'),
+                subtitle: stats.maybeWhen(
+                  data: (JournalStats value) => Text(
+                    value.deletedNoteCount == 0
+                        ? 'Trash is empty'
+                        : value.deletedNoteCount == 1
+                        ? '1 note can be restored or deleted forever'
+                        : '${value.deletedNoteCount} notes can be restored or deleted forever',
+                  ),
+                  orElse: () => const Text('Restore a note or empty the trash'),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => context.push('/settings/trash'),
+              ),
+            ),
             const SizedBox(height: 36),
             Text('About', style: theme.textTheme.headlineSmall),
             const SizedBox(height: 8),
             Text(
-              'FieldNotes is an offline-first learning journal built to show a local database with Drift, a repository layer, tags, and SQLite full-text search. Deleting a note keeps it as a hidden record, which is also what a later sync would need to tell other devices.',
+              'FieldNotes is an offline-first learning journal built to show a local database with Drift, a repository layer, tags, and SQLite full-text search. Deleting a note keeps it as a hidden record, which is also what a later sync would need to tell other devices. Recently Deleted lets you restore that record or remove it for good.',
               style: theme.textTheme.bodyLarge,
             ),
           ],

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/journal/data/journal_repository.dart';
+import '../features/settings/data/sort_preferences.dart';
 import '../features/settings/data/theme_preferences.dart';
 import 'id_generator.dart';
 
@@ -12,6 +13,10 @@ final journalRepositoryProvider = Provider<JournalRepository>((Ref ref) {
 
 final themePreferencesProvider = Provider<ThemePreferences>((Ref ref) {
   throw UnimplementedError('themePreferencesProvider must be overridden');
+});
+
+final sortPreferencesProvider = Provider<SortPreferences>((Ref ref) {
+  throw UnimplementedError('sortPreferencesProvider must be overridden');
 });
 
 /// Injectable clock so tests can freeze "today".

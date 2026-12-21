@@ -4,9 +4,10 @@ import 'package:drift_flutter/drift_flutter.dart';
 part 'app_database.g.dart';
 
 /// Notes. Every row keeps a stable text id, created and updated timestamps,
-/// and a nullable [deletedAt]. A delete stamps [deletedAt] instead of removing
-/// the row, so the row stays a tombstone that a later sync can send to other
-/// devices. Every query that feeds the UI filters on `deleted_at IS NULL`.
+/// a monotonic [revision], and a nullable [deletedAt]. A delete stamps
+/// [deletedAt] instead of removing the row, so the row stays a tombstone that
+/// a later sync can send to other devices. Every query that feeds the live UI
+/// filters on `deleted_at IS NULL`.
 @DataClassName('NoteRow')
 class Notes extends Table {
   TextColumn get id => text()();
@@ -17,11 +18,16 @@ class Notes extends Table {
   DateTimeColumn get updatedAt => dateTime()();
   DateTimeColumn get deletedAt => dateTime().nullable()();
 
+  /// Starts at 1 and increases on every mutation, so a later sync can tell
+  /// which copy of a row is newer even when clocks disagree.
+  IntColumn get revision => integer().withDefault(const Constant<int>(1))();
+
   @override
   Set<Column<Object>> get primaryKey => <Column<Object>>{id};
 }
 
-/// Tags. Same stable id, timestamps, and tombstone columns as [Notes].
+/// Tags. Same stable id, timestamps, tombstone, and [revision] columns as
+/// [Notes].
 @DataClassName('TagRow')
 class Tags extends Table {
   TextColumn get id => text()();
@@ -32,6 +38,9 @@ class Tags extends Table {
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
   DateTimeColumn get deletedAt => dateTime().nullable()();
+
+  /// Starts at 1 and increases on every mutation.
+  IntColumn get revision => integer().withDefault(const Constant<int>(1))();
 
   @override
   Set<Column<Object>> get primaryKey => <Column<Object>>{id};
@@ -75,19 +84,42 @@ class AppDatabase extends _$AppDatabase {
 
   static const String ftsTable = 'notes_fts';
 
+  static const String notesListIndex = 'notes_deleted_at_pinned_updated_at';
+  static const String noteTagsTagIndex = 'note_tags_tag_id_deleted_at';
+
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (Migrator m) async {
       await m.createAll();
       await _createSearchIndex();
+      await _createIndexes();
+    },
+    onUpgrade: (Migrator m, int from, int to) async {
+      if (from < 2) {
+        await m.addColumn(notes, notes.revision);
+        await m.addColumn(tags, tags.revision);
+        await _createIndexes();
+      }
     },
     beforeOpen: (OpeningDetails details) async {
       await customStatement('PRAGMA foreign_keys = ON');
     },
   );
+
+  /// List and tag-filter queries read these columns together.
+  Future<void> _createIndexes() async {
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS $notesListIndex '
+      'ON notes (deleted_at, pinned, updated_at)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS $noteTagsTagIndex '
+      'ON note_tags (tag_id, deleted_at)',
+    );
+  }
 
   /// Creates the FTS5 index and the triggers that keep it current.
   ///

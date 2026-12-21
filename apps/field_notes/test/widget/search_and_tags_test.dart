@@ -272,6 +272,8 @@ void main() {
 
     expect(find.text('6'), findsOneWidget);
     expect(find.text('7'), findsOneWidget);
+    expect(find.byKey(const Key('open-recently-deleted')), findsOneWidget);
+    expect(find.text('Trash is empty'), findsOneWidget);
 
     await tester.tap(find.text('Dark'));
     await tester.pumpAndSettle();
@@ -293,6 +295,11 @@ void main() {
       repository: repository,
       settle: false,
     );
+    expect(find.text('Opening your journal'), findsOneWidget);
+
+    // The saved sort loads first; the journal stream is still pending.
+    await tester.pump();
+    await tester.pump();
     expect(find.text('Opening your journal'), findsOneWidget);
 
     repository.controller.add(<Note>[]);

@@ -32,9 +32,9 @@ void main() {
     return notes.map((Note n) => n.title).toList();
   }
 
-  test('a new database is empty and starts at schema version 1', () async {
+  test('a new database is empty and starts at schema version 2', () async {
     expect(await titles(), isEmpty);
-    expect(db.schemaVersion, 1);
+    expect(db.schemaVersion, 2);
     final stats = await repo.stats();
     expect(stats.noteCount, 0);
     expect(stats.tagCount, 0);
@@ -54,7 +54,9 @@ void main() {
     expect(note.body, 'watch() re-runs queries.');
     expect(note.createdAt, now);
     expect(note.updatedAt, now);
+    expect(note.revision, 1);
     expect(note.tags.map((Tag t) => t.name), <String>['drift', 'Flutter']);
+    expect(note.tags.every((Tag t) => t.revision == 1), isTrue);
   });
 
   test('rejects an empty title and an invalid tag', () async {
@@ -90,6 +92,7 @@ void main() {
     expect(note.createdAt, DateTime(2026, 12, 17, 9, 30));
     expect(note.updatedAt, now);
     expect(note.tags.map((Tag t) => t.name), <String>['B', 'C']);
+    expect(note.revision, 2);
   });
 
   test('updating a missing note fails', () async {
@@ -120,6 +123,7 @@ void main() {
     await repo.restoreNote(id);
     final Note restored = (await repo.findNote(id))!;
     expect(restored.tags.map((Tag t) => t.name), <String>['T']);
+    expect(restored.revision, 3);
     expect((await repo.stats()).deletedNoteCount, 0);
   });
 
@@ -174,5 +178,86 @@ void main() {
     }
     await repo.seedIfFirstLaunch();
     expect(await titles(), isEmpty);
+  });
+
+  test('pin, delete, and restore each bump the note revision', () async {
+    final String id = await repo.createNote(const NoteDraft(title: 'Rev'));
+    expect((await repo.findNote(id))!.revision, 1);
+
+    await repo.setPinned(id, true);
+    expect((await repo.findNote(id))!.revision, 2);
+    expect((await repo.findNote(id))!.pinned, isTrue);
+
+    await repo.setPinned(id, false);
+    expect((await repo.findNote(id))!.revision, 3);
+
+    await repo.deleteNote(id);
+    final Note tombstone = (await repo.watchDeletedNotes().first).single;
+    expect(tombstone.revision, 4);
+    expect(tombstone.deletedAt, now);
+
+    await repo.restoreNote(id);
+    expect((await repo.findNote(id))!.revision, 5);
+  });
+
+  test('watchDeletedNotes lists tombstones newest first', () async {
+    final String first = await repo.createNote(const NoteDraft(title: 'First'));
+    now = now.add(const Duration(minutes: 1));
+    final String second = await repo.createNote(
+      const NoteDraft(title: 'Second'),
+    );
+    await repo.deleteNote(first);
+    now = now.add(const Duration(minutes: 1));
+    await repo.deleteNote(second);
+
+    final List<Note> deleted = await repo.watchDeletedNotes().first;
+    expect(deleted.map((Note n) => n.title), <String>['Second', 'First']);
+    expect(await titles(), isEmpty);
+  });
+
+  test('permanentlyDeleteNote removes a tombstone and its links', () async {
+    final String live = await repo.createNote(
+      const NoteDraft(title: 'Live', tagNames: <String>['Keep']),
+    );
+    final String gone = await repo.createNote(
+      const NoteDraft(title: 'Gone', tagNames: <String>['Drop']),
+    );
+    await repo.deleteNote(gone);
+
+    await repo.permanentlyDeleteNote(live);
+    expect(await repo.findNote(live), isNotNull);
+
+    await repo.permanentlyDeleteNote(gone);
+    expect(await repo.watchDeletedNotes().first, isEmpty);
+    expect((await repo.findNote(live))!.title, 'Live');
+    final notes = await db
+        .customSelect('SELECT count(*) AS c FROM notes')
+        .getSingle();
+    expect(notes.read<int>('c'), 1);
+    final links = await db
+        .customSelect(
+          "SELECT count(*) AS c FROM note_tags WHERE note_id = '$gone'",
+        )
+        .getSingle();
+    expect(links.read<int>('c'), 0);
+    expect(await repo.watchSearch('Gone').first, isEmpty);
+    expect(
+      (await repo.watchSearch('Live').first).map((h) => h.note.title),
+      <String>['Live'],
+    );
+  });
+
+  test('purgeDeletedNotes clears every tombstone and leaves live notes', () async {
+    final String keep = await repo.createNote(const NoteDraft(title: 'Keep'));
+    final String a = await repo.createNote(const NoteDraft(title: 'A'));
+    final String b = await repo.createNote(const NoteDraft(title: 'B'));
+    await repo.deleteNote(a);
+    await repo.deleteNote(b);
+
+    await repo.purgeDeletedNotes();
+    expect(await repo.watchDeletedNotes().first, isEmpty);
+    expect(await titles(), <String>['Keep']);
+    expect((await repo.findNote(keep))!.revision, 1);
+    expect((await repo.stats()).deletedNoteCount, 0);
   });
 }

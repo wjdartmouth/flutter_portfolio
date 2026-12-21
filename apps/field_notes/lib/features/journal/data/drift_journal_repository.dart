@@ -70,6 +70,20 @@ SELECT n.* FROM notes n
   }
 
   @override
+  Stream<List<Note>> watchDeletedNotes() {
+    return _db
+        .customSelect(
+          '''
+SELECT n.* FROM notes n
+ WHERE n.deleted_at IS NOT NULL
+ ORDER BY n.deleted_at DESC, n.updated_at DESC''',
+          readsFrom: _allTables,
+        )
+        .watch()
+        .asyncMap(_withTags);
+  }
+
+  @override
   Stream<Note?> watchNote(String id) {
     return _db
         .customSelect(
@@ -124,6 +138,14 @@ SELECT n.* FROM notes n
     _checkDraft(draft);
     final DateTime now = _clock();
     await _db.transaction(() async {
+      final NoteRow? current =
+          await (_db.select(_db.notes)..where(
+                ($NotesTable n) => n.id.equals(id) & n.deletedAt.isNull(),
+              ))
+              .getSingleOrNull();
+      if (current == null) {
+        throw StateError('Note not found.');
+      }
       final int changed =
           await (_db.update(_db.notes)..where(
                 ($NotesTable n) => n.id.equals(id) & n.deletedAt.isNull(),
@@ -134,6 +156,7 @@ SELECT n.* FROM notes n
                   body: Value<String>(draft.body.trim()),
                   pinned: Value<bool>(draft.pinned),
                   updatedAt: Value<DateTime>(now),
+                  revision: Value<int>(current.revision + 1),
                 ),
               );
       if (changed == 0) {
@@ -145,27 +168,101 @@ SELECT n.* FROM notes n
 
   @override
   Future<void> setPinned(String id, bool pinned) async {
-    await (_db.update(
-      _db.notes,
-    )..where(($NotesTable n) => n.id.equals(id) & n.deletedAt.isNull())).write(
-      NotesCompanion(
+    await _mutateLiveNote(
+      id,
+      (NoteRow row, DateTime now) => NotesCompanion(
         pinned: Value<bool>(pinned),
-        updatedAt: Value<DateTime>(_clock()),
+        updatedAt: Value<DateTime>(now),
+        revision: Value<int>(row.revision + 1),
       ),
     );
   }
 
   @override
   Future<void> deleteNote(String id) async {
-    await (_db.update(_db.notes)
-          ..where(($NotesTable n) => n.id.equals(id) & n.deletedAt.isNull()))
-        .write(NotesCompanion(deletedAt: Value<DateTime?>(_clock())));
+    await _mutateLiveNote(
+      id,
+      (NoteRow row, DateTime now) => NotesCompanion(
+        deletedAt: Value<DateTime?>(now),
+        revision: Value<int>(row.revision + 1),
+      ),
+    );
   }
 
   @override
   Future<void> restoreNote(String id) async {
+    final NoteRow? row =
+        await (_db.select(_db.notes)..where(
+              ($NotesTable n) => n.id.equals(id) & n.deletedAt.isNotNull(),
+            ))
+            .getSingleOrNull();
+    if (row == null) {
+      return;
+    }
     await (_db.update(_db.notes)..where(($NotesTable n) => n.id.equals(id)))
-        .write(const NotesCompanion(deletedAt: Value<DateTime?>(null)));
+        .write(
+          NotesCompanion(
+            deletedAt: const Value<DateTime?>(null),
+            revision: Value<int>(row.revision + 1),
+          ),
+        );
+  }
+
+  @override
+  Future<void> permanentlyDeleteNote(String id) async {
+    await _db.transaction(() => _purgeNotes(<String>[id]));
+  }
+
+  @override
+  Future<void> purgeDeletedNotes() async {
+    await _db.transaction(() async {
+      final List<NoteRow> deleted = await (_db.select(
+        _db.notes,
+      )..where(($NotesTable n) => n.deletedAt.isNotNull())).get();
+      await _purgeNotes(<String>[for (final NoteRow row in deleted) row.id]);
+    });
+  }
+
+  /// Hard-deletes tombstoned notes and their tag links. Live notes are
+  /// skipped so a mistaken id cannot remove a journal entry.
+  Future<void> _purgeNotes(List<String> ids) async {
+    if (ids.isEmpty) {
+      return;
+    }
+    final List<NoteRow> tombstones =
+        await (_db.select(_db.notes)..where(
+              ($NotesTable n) => n.id.isIn(ids) & n.deletedAt.isNotNull(),
+            ))
+            .get();
+    if (tombstones.isEmpty) {
+      return;
+    }
+    final List<String> doomed = <String>[
+      for (final NoteRow row in tombstones) row.id,
+    ];
+    await (_db.delete(
+      _db.noteTags,
+    )..where(($NoteTagsTable nt) => nt.noteId.isIn(doomed))).go();
+    await (_db.delete(_db.notes)..where(
+          ($NotesTable n) => n.id.isIn(doomed) & n.deletedAt.isNotNull(),
+        ))
+        .go();
+  }
+
+  Future<void> _mutateLiveNote(
+    String id,
+    NotesCompanion Function(NoteRow row, DateTime now) write,
+  ) async {
+    final NoteRow? row =
+        await (_db.select(_db.notes)..where(
+              ($NotesTable n) => n.id.equals(id) & n.deletedAt.isNull(),
+            ))
+            .getSingleOrNull();
+    if (row == null) {
+      return;
+    }
+    await (_db.update(_db.notes)..where(($NotesTable n) => n.id.equals(id)))
+        .write(write(row, _clock()));
   }
 
   // --------------------------------------------------------------- search
@@ -233,7 +330,7 @@ SELECT n.*,
   Stream<List<TagWithCount>> watchTags() {
     return _db
         .customSelect('''
-SELECT t.id, t.name,
+SELECT t.id, t.name, t.revision,
        (SELECT count(*) FROM note_tags nt
           JOIN notes n ON n.id = nt.note_id
          WHERE nt.tag_id = t.id
@@ -250,6 +347,7 @@ SELECT t.id, t.name,
                 tag: Tag(
                   id: row.read<String>('id'),
                   name: row.read<String>('name'),
+                  revision: row.read<int>('revision'),
                 ),
                 noteCount: row.read<int>('note_count'),
               ),
@@ -263,7 +361,9 @@ SELECT t.id, t.name,
           ..where(($TagsTable t) => t.id.equals(id) & t.deletedAt.isNull()))
         .watchSingleOrNull()
         .map(
-          (TagRow? row) => row == null ? null : Tag(id: row.id, name: row.name),
+          (TagRow? row) => row == null
+              ? null
+              : Tag(id: row.id, name: row.name, revision: row.revision),
         );
   }
 
@@ -301,6 +401,7 @@ SELECT t.id, t.name,
             name: Value<String>(clean),
             normalizedName: Value<String>(key),
             updatedAt: Value<DateTime>(now),
+            revision: Value<int>(current.revision + 1),
           ),
         );
         return;
@@ -315,16 +416,38 @@ SELECT t.id, t.name,
         }
         await _link(link.noteId, other.id, now);
       }
-      await _retireTag(id, now);
+      await (_db.update(
+        _db.tags,
+      )..where(($TagsTable t) => t.id.equals(other.id))).write(
+        TagsCompanion(
+          updatedAt: Value<DateTime>(now),
+          revision: Value<int>(other.revision + 1),
+        ),
+      );
+      await _retireTag(id, now, revision: current.revision);
     });
   }
 
   @override
   Future<void> deleteTag(String id) async {
-    await _db.transaction(() => _retireTag(id, _clock()));
+    await _db.transaction(() async {
+      final TagRow? current =
+          await (_db.select(_db.tags)..where(
+                ($TagsTable t) => t.id.equals(id) & t.deletedAt.isNull(),
+              ))
+              .getSingleOrNull();
+      if (current == null) {
+        return;
+      }
+      await _retireTag(id, _clock(), revision: current.revision);
+    });
   }
 
-  Future<void> _retireTag(String id, DateTime now) async {
+  Future<void> _retireTag(
+    String id,
+    DateTime now, {
+    required int revision,
+  }) async {
     await (_db.update(_db.noteTags)..where(
           ($NoteTagsTable nt) => nt.tagId.equals(id) & nt.deletedAt.isNull(),
         ))
@@ -340,6 +463,7 @@ SELECT t.id, t.name,
       TagsCompanion(
         deletedAt: Value<DateTime?>(now),
         updatedAt: Value<DateTime>(now),
+        revision: Value<int>(revision + 1),
       ),
     );
   }
@@ -502,6 +626,7 @@ SELECT (SELECT count(*) FROM notes WHERE deleted_at IS NULL) AS notes,
           name: Value<String>(clean),
           deletedAt: const Value<DateTime?>(null),
           updatedAt: Value<DateTime>(now),
+          revision: Value<int>(revived.revision + 1),
         ),
       );
       return revived.id;
@@ -532,7 +657,7 @@ SELECT (SELECT count(*) FROM notes WHERE deleted_at IS NULL) AS notes,
     final List<QueryRow> tagRows = await _db
         .customSelect(
           '''
-SELECT nt.note_id, t.id, t.name
+SELECT nt.note_id, t.id, t.name, t.revision
   FROM note_tags nt
   JOIN tags t ON t.id = nt.tag_id
  WHERE nt.note_id IN ($placeholders)
@@ -548,7 +673,13 @@ SELECT nt.note_id, t.id, t.name
     for (final QueryRow row in tagRows) {
       byNote
           .putIfAbsent(row.read<String>('note_id'), () => <Tag>[])
-          .add(Tag(id: row.read<String>('id'), name: row.read<String>('name')));
+          .add(
+            Tag(
+              id: row.read<String>('id'),
+              name: row.read<String>('name'),
+              revision: row.read<int>('revision'),
+            ),
+          );
     }
     return <Note>[
       for (final QueryRow row in rows)
@@ -559,6 +690,8 @@ SELECT nt.note_id, t.id, t.name
           pinned: row.read<bool>('pinned'),
           createdAt: row.read<DateTime>('created_at'),
           updatedAt: row.read<DateTime>('updated_at'),
+          revision: row.read<int>('revision'),
+          deletedAt: row.readNullable<DateTime>('deleted_at'),
           tags: List<Tag>.unmodifiable(
             byNote[row.read<String>('id')] ?? const <Tag>[],
           ),

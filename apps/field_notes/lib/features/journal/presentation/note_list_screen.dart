@@ -72,7 +72,12 @@ class _NoteListState extends ConsumerState<_NoteList> {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final ColorScheme scheme = theme.colorScheme;
-    final NoteSort sort = ref.watch(noteSortProvider);
+    final NoteSort sort = ref
+        .watch(noteSortProvider)
+        .maybeWhen(
+          data: (NoteSort value) => value,
+          orElse: () => NoteSort.updated,
+        );
     final List<Note> visible = <Note>[
       for (final Note note in widget.notes)
         if (!_hidden.contains(note.id)) note,

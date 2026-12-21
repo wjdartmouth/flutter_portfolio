@@ -10,6 +10,7 @@ import 'app/app.dart';
 import 'app/providers.dart';
 import 'features/journal/data/app_database.dart';
 import 'features/journal/data/drift_journal_repository.dart';
+import 'features/settings/data/sort_preferences.dart';
 import 'features/settings/data/theme_preferences.dart';
 
 Future<void> main() async {
@@ -25,6 +26,9 @@ Future<void> main() async {
         journalRepositoryProvider.overrideWithValue(repository),
         themePreferencesProvider.overrideWithValue(
           SharedPreferencesThemePreferences(prefs),
+        ),
+        sortPreferencesProvider.overrideWithValue(
+          SharedPreferencesSortPreferences(prefs),
         ),
         databaseSizeProvider.overrideWithValue(_databaseSize),
       ],

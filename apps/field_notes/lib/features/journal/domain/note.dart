@@ -3,17 +3,23 @@ import 'package:flutter/foundation.dart';
 /// A tag as the UI shows it.
 @immutable
 class Tag {
-  const Tag({required this.id, required this.name});
+  const Tag({required this.id, required this.name, this.revision = 1});
 
   final String id;
   final String name;
 
-  @override
-  bool operator ==(Object other) =>
-      other is Tag && other.id == id && other.name == name;
+  /// Monotonic mutation counter. Starts at 1.
+  final int revision;
 
   @override
-  int get hashCode => Object.hash(id, name);
+  bool operator ==(Object other) =>
+      other is Tag &&
+      other.id == id &&
+      other.name == name &&
+      other.revision == revision;
+
+  @override
+  int get hashCode => Object.hash(id, name, revision);
 }
 
 /// A tag with how many live notes carry it.
@@ -43,6 +49,8 @@ class Note {
     required this.updatedAt,
     this.pinned = false,
     this.tags = const <Tag>[],
+    this.revision = 1,
+    this.deletedAt,
   });
 
   final String id;
@@ -52,6 +60,12 @@ class Note {
   final DateTime createdAt;
   final DateTime updatedAt;
   final List<Tag> tags;
+
+  /// Monotonic mutation counter. Starts at 1.
+  final int revision;
+
+  /// Set while the note is in Recently Deleted. Live notes leave this null.
+  final DateTime? deletedAt;
 
   /// First non-empty line of the body, for list previews.
   String get preview {
@@ -70,6 +84,9 @@ class Note {
     bool? pinned,
     DateTime? updatedAt,
     List<Tag>? tags,
+    int? revision,
+    DateTime? deletedAt,
+    bool clearDeletedAt = false,
   }) {
     return Note(
       id: id,
@@ -79,6 +96,8 @@ class Note {
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       tags: tags ?? this.tags,
+      revision: revision ?? this.revision,
+      deletedAt: clearDeletedAt ? null : deletedAt ?? this.deletedAt,
     );
   }
 
@@ -91,6 +110,8 @@ class Note {
         other.pinned == pinned &&
         other.createdAt == createdAt &&
         other.updatedAt == updatedAt &&
+        other.revision == revision &&
+        other.deletedAt == deletedAt &&
         listEquals(other.tags, tags);
   }
 
@@ -102,6 +123,8 @@ class Note {
     pinned,
     createdAt,
     updatedAt,
+    revision,
+    deletedAt,
     Object.hashAll(tags),
   );
 }

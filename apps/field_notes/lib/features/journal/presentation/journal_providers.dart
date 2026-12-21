@@ -1,28 +1,70 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
+import '../../settings/data/sort_preferences.dart';
 import '../data/journal_repository.dart';
 import '../domain/note.dart';
 import '../domain/note_draft.dart';
 import '../domain/note_sort.dart';
 import '../domain/search_hit.dart';
 
-/// Sort chosen on the note list. Kept while other tabs are open.
-final noteSortProvider = NotifierProvider<NoteSortController, NoteSort>(
+/// Sort chosen on the note list. Loaded from disk and kept while other tabs
+/// are open. Falls back to [NoteSort.updated] until the saved value arrives.
+final noteSortProvider = AsyncNotifierProvider<NoteSortController, NoteSort>(
   NoteSortController.new,
 );
 
-class NoteSortController extends Notifier<NoteSort> {
-  @override
-  NoteSort build() => NoteSort.updated;
+class NoteSortController extends AsyncNotifier<NoteSort> {
+  SortPreferences get _prefs => ref.read(sortPreferencesProvider);
 
-  void setSort(NoteSort sort) => state = sort;
+  @override
+  Future<NoteSort> build() => _prefs.load();
+
+  Future<void> setSort(NoteSort sort) async {
+    state = AsyncData<NoteSort>(sort);
+    await _prefs.save(sort);
+  }
+}
+
+/// Saved sort, or null while that preference is still loading.
+NoteSort? _readySort(Ref ref) {
+  final AsyncValue<NoteSort> sort = ref.watch(noteSortProvider);
+  return sort.maybeWhen(
+    data: (NoteSort value) => value,
+    error: (Object error, StackTrace stackTrace) => NoteSort.updated,
+    orElse: () => null,
+  );
+}
+
+/// Holds a [StreamProvider] in loading until the saved sort is known, so the
+/// note list does not subscribe twice and flash the default order.
+Stream<List<Note>> _notesWhenSortReady(
+  Ref ref,
+  Stream<List<Note>> Function(NoteSort sort) watch,
+) {
+  final NoteSort? sort = _readySort(ref);
+  if (sort == null) {
+    final StreamController<List<Note>> pending = StreamController<List<Note>>();
+    ref.onDispose(pending.close);
+    return pending.stream;
+  }
+  return watch(sort);
 }
 
 /// Live note list from the Drift stream, following [noteSortProvider].
 final notesProvider = StreamProvider<List<Note>>((Ref ref) {
-  final NoteSort sort = ref.watch(noteSortProvider);
-  return ref.watch(journalRepositoryProvider).watchNotes(sort: sort);
+  return _notesWhenSortReady(
+    ref,
+    (NoteSort sort) =>
+        ref.watch(journalRepositoryProvider).watchNotes(sort: sort),
+  );
+});
+
+/// Soft-deleted notes for Recently Deleted.
+final deletedNotesProvider = StreamProvider<List<Note>>((Ref ref) {
+  return ref.watch(journalRepositoryProvider).watchDeletedNotes();
 });
 
 /// Live notes carrying one tag.
@@ -30,10 +72,12 @@ final tagNotesProvider = StreamProvider.family<List<Note>, String>((
   Ref ref,
   String tagId,
 ) {
-  final NoteSort sort = ref.watch(noteSortProvider);
-  return ref
-      .watch(journalRepositoryProvider)
-      .watchNotes(sort: sort, tagId: tagId);
+  return _notesWhenSortReady(
+    ref,
+    (NoteSort sort) => ref
+        .watch(journalRepositoryProvider)
+        .watchNotes(sort: sort, tagId: tagId),
+  );
 });
 
 /// One live note for the editor. Null once it is deleted.
@@ -126,6 +170,11 @@ class JournalActions {
   Future<void> deleteNote(String id) => _repository.deleteNote(id);
 
   Future<void> restoreNote(String id) => _repository.restoreNote(id);
+
+  Future<void> permanentlyDeleteNote(String id) =>
+      _repository.permanentlyDeleteNote(id);
+
+  Future<void> purgeDeletedNotes() => _repository.purgeDeletedNotes();
 
   Future<void> renameTag(String id, String name) =>
       _repository.renameTag(id, name);

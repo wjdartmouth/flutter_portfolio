@@ -5,6 +5,8 @@ import 'package:field_notes/app/router.dart';
 import 'package:field_notes/features/journal/data/app_database.dart';
 import 'package:field_notes/features/journal/data/drift_journal_repository.dart';
 import 'package:field_notes/features/journal/data/journal_repository.dart';
+import 'package:field_notes/features/journal/domain/note_sort.dart';
+import 'package:field_notes/features/settings/data/sort_preferences.dart';
 import 'package:field_notes/features/settings/data/theme_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,15 +17,23 @@ final DateTime testNow = DateTime(2026, 12, 17, 9, 30);
 
 /// In-memory database plus repository, closed when the test ends.
 class TestJournal {
-  TestJournal._(this.database, this.repository, this.themePreferences);
+  TestJournal._(
+    this.database,
+    this.repository,
+    this.themePreferences,
+    this.sortPreferences,
+  );
 
   final AppDatabase database;
   final JournalRepository repository;
   final InMemoryThemePreferences themePreferences;
+  final InMemorySortPreferences sortPreferences;
 
   static Future<TestJournal> create({
     bool seeded = false,
     ThemeMode themeMode = ThemeMode.light,
+    NoteSort noteSort = NoteSort.updated,
+    InMemorySortPreferences? sortPreferences,
   }) async {
     final AppDatabase database = AppDatabase(NativeDatabase.memory());
     final DriftJournalRepository repository = DriftJournalRepository(
@@ -37,12 +47,14 @@ class TestJournal {
       database,
       repository,
       InMemoryThemePreferences(themeMode),
+      sortPreferences ?? InMemorySortPreferences(noteSort),
     );
   }
 
   List<Override> get overrides => <Override>[
     journalRepositoryProvider.overrideWithValue(repository),
     themePreferencesProvider.overrideWithValue(themePreferences),
+    sortPreferencesProvider.overrideWithValue(sortPreferences),
     clockProvider.overrideWithValue(() => testNow),
   ];
 }
@@ -53,14 +65,23 @@ Future<TestJournal> pumpFieldNotes(
   String initialLocation = '/',
   JournalRepository? repository,
   bool settle = true,
+  NoteSort noteSort = NoteSort.updated,
+  InMemorySortPreferences? sortPreferences,
+  TestJournal? journal,
 }) async {
-  final TestJournal journal = await TestJournal.create(seeded: seeded);
+  final TestJournal opened =
+      journal ??
+      await TestJournal.create(
+        seeded: seeded,
+        noteSort: noteSort,
+        sortPreferences: sortPreferences,
+      );
   final GoRouter router = createRouter(initialLocation: initialLocation);
   addTearDown(router.dispose);
   await tester.pumpWidget(
     ProviderScope(
       overrides: <Override>[
-        ...journal.overrides,
+        ...opened.overrides,
         if (repository != null)
           journalRepositoryProvider.overrideWithValue(repository),
       ],
@@ -72,7 +93,7 @@ Future<TestJournal> pumpFieldNotes(
   } else {
     await tester.pump();
   }
-  return journal;
+  return opened;
 }
 
 /// Opens a bottom-navigation tab by its label.

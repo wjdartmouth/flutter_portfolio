@@ -50,11 +50,14 @@ Spaced-repetition flashcards. Pillar: state management, navigation, and forms.
 
 Offline-first learning journal. Pillar: local database and persistence. The window is longer because it overlaps the late-December holidays.
 
-**Status:** Started 17 December 2026. The core landed that day: a Drift (SQLite) database behind a repository, notes with tags, pin, and soft delete with undo, SQLite FTS5 full-text search with highlighted results, tag browsing, renaming, and deletion, and Settings with a persisted theme mode and storage counts. The schema uses stable ids, created and updated timestamps, and soft-delete tombstones so sync could be added later without a rewrite. Screenshots remain for the February polish pass.
+**Status:** Started 17 December 2026. The core landed that day: a Drift (SQLite) database behind a repository, notes with tags, pin, and soft delete with undo, SQLite FTS5 full-text search with highlighted results, tag browsing, renaming, and deletion, and Settings with a persisted theme mode and storage counts. The schema uses stable ids, created and updated timestamps, and soft-delete tombstones so sync could be added later without a rewrite. A 21 December 2026 polish added a real v1 → v2 migration with a monotonic revision on notes and tags and list indexes, Recently Deleted with restore and permanent purge, and a persisted note sort order. The phase stays in progress through 4 January 2027. Screenshots remain for the February polish pass.
 
 - Notes with tags and full-text search
 - Drift (SQLite) behind a repository, local database as the source of truth
 - Architecture that could accept sync later without a rewrite
+- Schema version 2 (21 December 2026): `revision` on notes and tags, indexes on `notes(deleted_at, pinned, updated_at)` and `note_tags(tag_id, deleted_at)`, and a migration test from a real v1 database
+- Recently Deleted under Settings → Storage: restore a tombstone, delete one note forever, or empty the trash, each permanent action confirmed
+- Note list sort kept in SharedPreferences across restarts, defaulting to recently edited
 - About five screens. Out of scope: cloud sync, collaboration, a full rich-text suite
 
 ## Phase 4 — EdPath (5–18 Jan 2027)

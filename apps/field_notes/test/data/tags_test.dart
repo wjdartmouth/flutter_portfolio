@@ -111,6 +111,7 @@ void main() {
     expect(await tagCounts(), <String, int>{'Writing': 1});
     final List<Note> notes = await repo.watchNotes().first;
     expect(notes.single.tags.single.name, 'Writing');
+    expect(notes.single.tags.single.revision, 2);
   });
 
   test('renaming onto an existing tag merges the notes', () async {
@@ -125,6 +126,14 @@ void main() {
     );
     await repo.renameTag(await tagId('Learning'), 'study');
     expect(await tagCounts(), <String, int>{'Study': 3});
+    final List<TagWithCount> tags = await repo.watchTags().first;
+    expect(tags.single.tag.revision, 2);
+    final retired = await db
+        .customSelect(
+          "SELECT revision FROM tags WHERE name = 'Learning'",
+        )
+        .getSingle();
+    expect(retired.read<int>('revision'), 2);
   });
 
   test(
@@ -135,6 +144,10 @@ void main() {
       );
       final String temp = await tagId('Temp');
       await repo.deleteTag(temp);
+      final retired = await db
+          .customSelect("SELECT revision FROM tags WHERE id = '$temp'")
+          .getSingle();
+      expect(retired.read<int>('revision'), 2);
       expect(await tagCounts(), <String, int>{'Stay': 1});
       expect(await repo.watchTag(temp).first, isNull);
       expect((await repo.findNote(id))!.tags.map((Tag t) => t.name), <String>[

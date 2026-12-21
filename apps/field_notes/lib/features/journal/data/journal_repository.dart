@@ -15,6 +15,9 @@ abstract class JournalRepository {
     String? tagId,
   });
 
+  /// Soft-deleted notes, most recently deleted first.
+  Stream<List<Note>> watchDeletedNotes();
+
   /// One live note, or null when it does not exist or was deleted.
   Stream<Note?> watchNote(String id);
 
@@ -28,10 +31,17 @@ abstract class JournalRepository {
   Future<void> setPinned(String id, bool pinned);
 
   /// Soft-deletes the note. It leaves every list and the search index but
-  /// stays in the database as a tombstone until [restoreNote].
+  /// stays in the database as a tombstone until [restoreNote] or a purge.
   Future<void> deleteNote(String id);
 
   Future<void> restoreNote(String id);
+
+  /// Removes a soft-deleted note and its tag links. Live notes are left
+  /// untouched. The FTS5 delete trigger drops the note from the index.
+  Future<void> permanentlyDeleteNote(String id);
+
+  /// Permanently removes every soft-deleted note and its tag links.
+  Future<void> purgeDeletedNotes();
 
   /// Full-text search over title, body, and tag names, best match first.
   /// An empty query yields no results.
