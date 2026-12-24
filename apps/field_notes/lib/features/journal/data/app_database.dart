@@ -61,6 +61,27 @@ class NoteTags extends Table {
   Set<Column<Object>> get primaryKey => <Column<Object>>{noteId, tagId};
 }
 
+/// Unsaved editor content, kept so a killed app does not lose writing.
+///
+/// One row per editor: [draftKey] is the note id when editing, `new` for a
+/// blank new note, and `new:<tagId>` for a new note started from a tag.
+/// [tagNames] is a JSON array of tag names, including text still typed in the
+/// tag field. [baseRevision] is the note's revision when the editor opened, so
+/// a draft can tell whether the note changed underneath it.
+@DataClassName('NoteDraftRow')
+class NoteDrafts extends Table {
+  TextColumn get draftKey => text()();
+  TextColumn get title => text().withDefault(const Constant<String>(''))();
+  TextColumn get body => text().withDefault(const Constant<String>(''))();
+  TextColumn get tagNames => text().withDefault(const Constant<String>('[]'))();
+  BoolColumn get pinned => boolean().withDefault(const Constant<bool>(false))();
+  IntColumn get baseRevision => integer().nullable()();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => <Column<Object>>{draftKey};
+}
+
 /// Small key/value table for flags such as "sample notes already seeded".
 class AppMeta extends Table {
   TextColumn get key => text()();
@@ -72,10 +93,14 @@ class AppMeta extends Table {
 
 /// Local SQLite database, the source of truth for notes and tags.
 ///
+/// Schema history: version 2 (21 December 2026) added `revision` and list
+/// indexes; version 3 (24 December 2026) added [noteDrafts] for unsaved
+/// editor drafts.
+///
 /// The FTS5 index `notes_fts` is a virtual table created in [migration]. It
 /// is kept in step with [notes], [tags], and [noteTags] by triggers, so no
 /// write path can forget to update it.
-@DriftDatabase(tables: <Type>[Notes, Tags, NoteTags, AppMeta])
+@DriftDatabase(tables: <Type>[Notes, Tags, NoteTags, AppMeta, NoteDrafts])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
@@ -88,7 +113,7 @@ class AppDatabase extends _$AppDatabase {
   static const String noteTagsTagIndex = 'note_tags_tag_id_deleted_at';
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -102,6 +127,9 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(notes, notes.revision);
         await m.addColumn(tags, tags.revision);
         await _createIndexes();
+      }
+      if (from < 3) {
+        await m.createTable(noteDrafts);
       }
     },
     beforeOpen: (OpeningDetails details) async {

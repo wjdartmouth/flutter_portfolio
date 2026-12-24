@@ -12,6 +12,7 @@ class UnsavedChangesGuard extends StatefulWidget {
     required this.hasUnsavedChanges,
     required this.child,
     this.canLeave,
+    this.onDiscard,
   });
 
   final bool hasUnsavedChanges;
@@ -19,6 +20,9 @@ class UnsavedChangesGuard extends StatefulWidget {
 
   /// Optional extra check read at pop time, for example while a save runs.
   final bool Function()? canLeave;
+
+  /// Called when the user confirms Discard, before the editor closes.
+  final Future<void> Function()? onDiscard;
 
   @override
   State<UnsavedChangesGuard> createState() => UnsavedChangesGuardState();
@@ -63,6 +67,10 @@ class UnsavedChangesGuardState extends State<UnsavedChangesGuard> {
     );
     _asking = false;
     if (discard != true || !mounted) {
+      return;
+    }
+    await widget.onDiscard?.call();
+    if (!mounted) {
       return;
     }
     setState(() => _leaving = true);

@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart';
 
 import '../../../app/id_generator.dart';
+import '../domain/editor_draft.dart';
+import '../domain/journal_backup.dart';
 import '../domain/note.dart';
 import '../domain/note_draft.dart';
 import '../domain/note_sort.dart';
@@ -180,6 +182,7 @@ SELECT n.* FROM notes n
 
   @override
   Future<void> deleteNote(String id) async {
+    await clearDraft(id);
     await _mutateLiveNote(
       id,
       (NoteRow row, DateTime now) => NotesCompanion(
@@ -210,7 +213,10 @@ SELECT n.* FROM notes n
 
   @override
   Future<void> permanentlyDeleteNote(String id) async {
-    await _db.transaction(() => _purgeNotes(<String>[id]));
+    await _db.transaction(() async {
+      await _purgeNotes(<String>[id]);
+      await clearDraft(id);
+    });
   }
 
   @override
@@ -219,7 +225,15 @@ SELECT n.* FROM notes n
       final List<NoteRow> deleted = await (_db.select(
         _db.notes,
       )..where(($NotesTable n) => n.deletedAt.isNotNull())).get();
-      await _purgeNotes(<String>[for (final NoteRow row in deleted) row.id]);
+      final List<String> ids = <String>[
+        for (final NoteRow row in deleted) row.id,
+      ];
+      await _purgeNotes(ids);
+      if (ids.isNotEmpty) {
+        await (_db.delete(
+          _db.noteDrafts,
+        )..where(($NoteDraftsTable d) => d.draftKey.isIn(ids))).go();
+      }
     });
   }
 
@@ -466,6 +480,198 @@ SELECT t.id, t.name, t.revision,
         revision: Value<int>(revision + 1),
       ),
     );
+  }
+
+  // -------------------------------------------------------------- backups
+
+  @override
+  Future<JournalBackup> exportBackup({DateTime? createdAt}) {
+    // One transaction, so notes, tags, and links come from the same moment.
+    return _db.transaction(() async {
+      final List<NoteRow> notes = await (_db.select(
+        _db.notes,
+      )..orderBy(<OrderClauseGenerator<$NotesTable>>[
+            ($NotesTable n) => OrderingTerm.asc(n.createdAt),
+            ($NotesTable n) => OrderingTerm.asc(n.id),
+          ]))
+          .get();
+      final List<TagRow> tags = await (_db.select(
+        _db.tags,
+      )..orderBy(<OrderClauseGenerator<$TagsTable>>[
+            ($TagsTable t) => OrderingTerm.asc(t.createdAt),
+            ($TagsTable t) => OrderingTerm.asc(t.id),
+          ]))
+          .get();
+      final List<NoteTagRow> links = await (_db.select(
+        _db.noteTags,
+      )..orderBy(<OrderClauseGenerator<$NoteTagsTable>>[
+            ($NoteTagsTable l) => OrderingTerm.asc(l.noteId),
+            ($NoteTagsTable l) => OrderingTerm.asc(l.tagId),
+          ]))
+          .get();
+      return JournalBackup(
+        schemaVersion: _db.schemaVersion,
+        createdAt: createdAt ?? _clock(),
+        notes: <BackupNote>[
+          for (final NoteRow n in notes)
+            BackupNote(
+              id: n.id,
+              title: n.title,
+              body: n.body,
+              pinned: n.pinned,
+              createdAt: n.createdAt,
+              updatedAt: n.updatedAt,
+              deletedAt: n.deletedAt,
+              revision: n.revision,
+            ),
+        ],
+        tags: <BackupTag>[
+          for (final TagRow t in tags)
+            BackupTag(
+              id: t.id,
+              name: t.name,
+              normalizedName: t.normalizedName,
+              createdAt: t.createdAt,
+              updatedAt: t.updatedAt,
+              deletedAt: t.deletedAt,
+              revision: t.revision,
+            ),
+        ],
+        noteTags: <BackupNoteTag>[
+          for (final NoteTagRow l in links)
+            BackupNoteTag(
+              noteId: l.noteId,
+              tagId: l.tagId,
+              createdAt: l.createdAt,
+              updatedAt: l.updatedAt,
+              deletedAt: l.deletedAt,
+            ),
+        ],
+      );
+    });
+  }
+
+  @override
+  Future<void> restoreBackup(JournalBackup backup) async {
+    await _db.transaction(() async {
+      await _db.delete(_db.noteTags).go();
+      await _db.delete(_db.notes).go();
+      await _db.delete(_db.tags).go();
+      await _db.batch((Batch batch) {
+        batch.insertAll(_db.notes, <NotesCompanion>[
+          for (final BackupNote n in backup.notes)
+            NotesCompanion.insert(
+              id: n.id,
+              title: n.title,
+              body: Value<String>(n.body),
+              pinned: Value<bool>(n.pinned),
+              createdAt: n.createdAt,
+              updatedAt: n.updatedAt,
+              deletedAt: Value<DateTime?>(n.deletedAt),
+              revision: Value<int>(n.revision),
+            ),
+        ]);
+        batch.insertAll(_db.tags, <TagsCompanion>[
+          for (final BackupTag t in backup.tags)
+            TagsCompanion.insert(
+              id: t.id,
+              name: t.name,
+              normalizedName: t.normalizedName,
+              createdAt: t.createdAt,
+              updatedAt: t.updatedAt,
+              deletedAt: Value<DateTime?>(t.deletedAt),
+              revision: Value<int>(t.revision),
+            ),
+        ]);
+        batch.insertAll(_db.noteTags, <NoteTagsCompanion>[
+          for (final BackupNoteTag l in backup.noteTags)
+            NoteTagsCompanion.insert(
+              noteId: l.noteId,
+              tagId: l.tagId,
+              createdAt: l.createdAt,
+              updatedAt: l.updatedAt,
+              deletedAt: Value<DateTime?>(l.deletedAt),
+            ),
+        ]);
+      });
+      await _rebuildSearchIndex();
+      // The restored journal is the user's, even if it is empty, so the
+      // sample notes must not be seeded on the next launch.
+      await _db
+          .into(_db.appMeta)
+          .insertOnConflictUpdate(
+            AppMetaCompanion.insert(key: seededKey, value: 'true'),
+          );
+      // Drafts describe notes from before the restore.
+      await _db.delete(_db.noteDrafts).go();
+    });
+  }
+
+  /// Rebuilds the FTS5 index from the tables, using the same rules as the
+  /// triggers: live notes only, with their live tag names.
+  ///
+  /// The index stores its own copy of the text, so the FTS5 'rebuild' command
+  /// would only re-read that copy. Clearing the index and inserting the live
+  /// notes again re-reads the notes, tags, and links instead.
+  Future<void> _rebuildSearchIndex() async {
+    const String fts = AppDatabase.ftsTable;
+    await _db.customStatement('DELETE FROM $fts');
+    await _db.customStatement('''
+INSERT INTO $fts(rowid, title, body, tags)
+SELECT n.rowid, n.title, n.body,
+       (SELECT coalesce(group_concat(t.name, ' '), '')
+          FROM note_tags nt
+          JOIN tags t ON t.id = nt.tag_id
+         WHERE nt.note_id = n.id
+           AND nt.deleted_at IS NULL
+           AND t.deleted_at IS NULL)
+  FROM notes n
+ WHERE n.deleted_at IS NULL''');
+  }
+
+  // --------------------------------------------------------------- drafts
+
+  @override
+  Future<EditorDraft?> loadDraft(String key) async {
+    final NoteDraftRow? row = await (_db.select(
+      _db.noteDrafts,
+    )..where(($NoteDraftsTable d) => d.draftKey.equals(key))).getSingleOrNull();
+    if (row == null) {
+      return null;
+    }
+    return EditorDraft(
+      key: row.draftKey,
+      title: row.title,
+      body: row.body,
+      tagNames: EditorDraft.decodeTags(row.tagNames),
+      pinned: row.pinned,
+      updatedAt: row.updatedAt,
+      baseRevision: row.baseRevision,
+    );
+  }
+
+  @override
+  Future<void> saveDraft(EditorDraft draft) async {
+    await _db
+        .into(_db.noteDrafts)
+        .insertOnConflictUpdate(
+          NoteDraftsCompanion.insert(
+            draftKey: draft.key,
+            title: Value<String>(draft.title),
+            body: Value<String>(draft.body),
+            tagNames: Value<String>(EditorDraft.encodeTags(draft.tagNames)),
+            pinned: Value<bool>(draft.pinned),
+            baseRevision: Value<int?>(draft.baseRevision),
+            updatedAt: draft.updatedAt,
+          ),
+        );
+  }
+
+  @override
+  Future<void> clearDraft(String key) async {
+    await (_db.delete(
+      _db.noteDrafts,
+    )..where(($NoteDraftsTable d) => d.draftKey.equals(key))).go();
   }
 
   // ---------------------------------------------------------------- stats

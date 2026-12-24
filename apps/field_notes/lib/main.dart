@@ -10,6 +10,7 @@ import 'app/app.dart';
 import 'app/providers.dart';
 import 'features/journal/data/app_database.dart';
 import 'features/journal/data/drift_journal_repository.dart';
+import 'features/settings/data/backup_store.dart';
 import 'features/settings/data/sort_preferences.dart';
 import 'features/settings/data/theme_preferences.dart';
 
@@ -31,6 +32,7 @@ Future<void> main() async {
           SharedPreferencesSortPreferences(prefs),
         ),
         databaseSizeProvider.overrideWithValue(_databaseSize),
+        backupStoreProvider.overrideWithValue(DocumentsBackupStore()),
       ],
       child: const FieldNotesApp(),
     ),

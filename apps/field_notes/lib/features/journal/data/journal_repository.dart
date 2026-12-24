@@ -1,3 +1,5 @@
+import '../domain/editor_draft.dart';
+import '../domain/journal_backup.dart';
 import '../domain/note.dart';
 import '../domain/note_draft.dart';
 import '../domain/note_sort.dart';
@@ -65,4 +67,27 @@ abstract class JournalRepository {
 
   /// Inserts the sample notes on the very first launch only.
   Future<void> seedIfFirstLaunch();
+
+  // ------------------------------------------------------------- backups
+
+  /// Every note, tag, and note–tag link, tombstones included, as a snapshot
+  /// stamped with [createdAt] (defaults to now).
+  Future<JournalBackup> exportBackup({DateTime? createdAt});
+
+  /// Replaces the whole journal with [backup] in one transaction: notes,
+  /// tags, and links are swapped, the FTS5 index is rebuilt, the
+  /// samples-seeded flag is set, and unsaved drafts are cleared. Callers
+  /// validate the backup with [JournalBackup.decode] first.
+  Future<void> restoreBackup(JournalBackup backup);
+
+  // -------------------------------------------------------------- drafts
+
+  /// The unsaved draft stored under [key], or null.
+  Future<EditorDraft?> loadDraft(String key);
+
+  /// Stores [draft], replacing any earlier draft with the same key.
+  Future<void> saveDraft(EditorDraft draft);
+
+  /// Removes the draft stored under [key], if any.
+  Future<void> clearDraft(String key);
 }

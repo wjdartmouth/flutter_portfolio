@@ -6,6 +6,7 @@ import '../features/journal/presentation/note_list_screen.dart';
 import '../features/journal/presentation/search_screen.dart';
 import '../features/journal/presentation/tag_notes_screen.dart';
 import '../features/journal/presentation/tags_screen.dart';
+import '../features/settings/presentation/backup_screen.dart';
 import '../features/settings/presentation/recently_deleted_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
 import '../shared/utils/motion.dart';
@@ -79,6 +80,12 @@ GoRouter createRouter({String initialLocation = '/'}) {
                     path: 'trash',
                     builder: (BuildContext context, GoRouterState state) {
                       return const RecentlyDeletedScreen();
+                    },
+                  ),
+                  GoRoute(
+                    path: 'backups',
+                    builder: (BuildContext context, GoRouterState state) {
+                      return const BackupScreen();
                     },
                   ),
                 ],

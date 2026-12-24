@@ -1556,6 +1556,470 @@ class AppMetaCompanion extends UpdateCompanion<AppMetaData> {
   }
 }
 
+class $NoteDraftsTable extends NoteDrafts
+    with TableInfo<$NoteDraftsTable, NoteDraftRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $NoteDraftsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _draftKeyMeta = const VerificationMeta(
+    'draftKey',
+  );
+  @override
+  late final GeneratedColumn<String> draftKey = GeneratedColumn<String>(
+    'draft_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant<String>(''),
+  );
+  static const VerificationMeta _bodyMeta = const VerificationMeta('body');
+  @override
+  late final GeneratedColumn<String> body = GeneratedColumn<String>(
+    'body',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant<String>(''),
+  );
+  static const VerificationMeta _tagNamesMeta = const VerificationMeta(
+    'tagNames',
+  );
+  @override
+  late final GeneratedColumn<String> tagNames = GeneratedColumn<String>(
+    'tag_names',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant<String>('[]'),
+  );
+  static const VerificationMeta _pinnedMeta = const VerificationMeta('pinned');
+  @override
+  late final GeneratedColumn<bool> pinned = GeneratedColumn<bool>(
+    'pinned',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("pinned" IN (0, 1))',
+    ),
+    defaultValue: const Constant<bool>(false),
+  );
+  static const VerificationMeta _baseRevisionMeta = const VerificationMeta(
+    'baseRevision',
+  );
+  @override
+  late final GeneratedColumn<int> baseRevision = GeneratedColumn<int>(
+    'base_revision',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    draftKey,
+    title,
+    body,
+    tagNames,
+    pinned,
+    baseRevision,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'note_drafts';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<NoteDraftRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('draft_key')) {
+      context.handle(
+        _draftKeyMeta,
+        draftKey.isAcceptableOrUnknown(data['draft_key']!, _draftKeyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_draftKeyMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    }
+    if (data.containsKey('body')) {
+      context.handle(
+        _bodyMeta,
+        body.isAcceptableOrUnknown(data['body']!, _bodyMeta),
+      );
+    }
+    if (data.containsKey('tag_names')) {
+      context.handle(
+        _tagNamesMeta,
+        tagNames.isAcceptableOrUnknown(data['tag_names']!, _tagNamesMeta),
+      );
+    }
+    if (data.containsKey('pinned')) {
+      context.handle(
+        _pinnedMeta,
+        pinned.isAcceptableOrUnknown(data['pinned']!, _pinnedMeta),
+      );
+    }
+    if (data.containsKey('base_revision')) {
+      context.handle(
+        _baseRevisionMeta,
+        baseRevision.isAcceptableOrUnknown(
+          data['base_revision']!,
+          _baseRevisionMeta,
+        ),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {draftKey};
+  @override
+  NoteDraftRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return NoteDraftRow(
+      draftKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}draft_key'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      body: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}body'],
+      )!,
+      tagNames: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tag_names'],
+      )!,
+      pinned: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}pinned'],
+      )!,
+      baseRevision: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}base_revision'],
+      ),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $NoteDraftsTable createAlias(String alias) {
+    return $NoteDraftsTable(attachedDatabase, alias);
+  }
+}
+
+class NoteDraftRow extends DataClass implements Insertable<NoteDraftRow> {
+  final String draftKey;
+  final String title;
+  final String body;
+  final String tagNames;
+  final bool pinned;
+  final int? baseRevision;
+  final DateTime updatedAt;
+  const NoteDraftRow({
+    required this.draftKey,
+    required this.title,
+    required this.body,
+    required this.tagNames,
+    required this.pinned,
+    this.baseRevision,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['draft_key'] = Variable<String>(draftKey);
+    map['title'] = Variable<String>(title);
+    map['body'] = Variable<String>(body);
+    map['tag_names'] = Variable<String>(tagNames);
+    map['pinned'] = Variable<bool>(pinned);
+    if (!nullToAbsent || baseRevision != null) {
+      map['base_revision'] = Variable<int>(baseRevision);
+    }
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  NoteDraftsCompanion toCompanion(bool nullToAbsent) {
+    return NoteDraftsCompanion(
+      draftKey: Value(draftKey),
+      title: Value(title),
+      body: Value(body),
+      tagNames: Value(tagNames),
+      pinned: Value(pinned),
+      baseRevision: baseRevision == null && nullToAbsent
+          ? const Value.absent()
+          : Value(baseRevision),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory NoteDraftRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return NoteDraftRow(
+      draftKey: serializer.fromJson<String>(json['draftKey']),
+      title: serializer.fromJson<String>(json['title']),
+      body: serializer.fromJson<String>(json['body']),
+      tagNames: serializer.fromJson<String>(json['tagNames']),
+      pinned: serializer.fromJson<bool>(json['pinned']),
+      baseRevision: serializer.fromJson<int?>(json['baseRevision']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'draftKey': serializer.toJson<String>(draftKey),
+      'title': serializer.toJson<String>(title),
+      'body': serializer.toJson<String>(body),
+      'tagNames': serializer.toJson<String>(tagNames),
+      'pinned': serializer.toJson<bool>(pinned),
+      'baseRevision': serializer.toJson<int?>(baseRevision),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  NoteDraftRow copyWith({
+    String? draftKey,
+    String? title,
+    String? body,
+    String? tagNames,
+    bool? pinned,
+    Value<int?> baseRevision = const Value.absent(),
+    DateTime? updatedAt,
+  }) => NoteDraftRow(
+    draftKey: draftKey ?? this.draftKey,
+    title: title ?? this.title,
+    body: body ?? this.body,
+    tagNames: tagNames ?? this.tagNames,
+    pinned: pinned ?? this.pinned,
+    baseRevision: baseRevision.present ? baseRevision.value : this.baseRevision,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  NoteDraftRow copyWithCompanion(NoteDraftsCompanion data) {
+    return NoteDraftRow(
+      draftKey: data.draftKey.present ? data.draftKey.value : this.draftKey,
+      title: data.title.present ? data.title.value : this.title,
+      body: data.body.present ? data.body.value : this.body,
+      tagNames: data.tagNames.present ? data.tagNames.value : this.tagNames,
+      pinned: data.pinned.present ? data.pinned.value : this.pinned,
+      baseRevision: data.baseRevision.present
+          ? data.baseRevision.value
+          : this.baseRevision,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('NoteDraftRow(')
+          ..write('draftKey: $draftKey, ')
+          ..write('title: $title, ')
+          ..write('body: $body, ')
+          ..write('tagNames: $tagNames, ')
+          ..write('pinned: $pinned, ')
+          ..write('baseRevision: $baseRevision, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    draftKey,
+    title,
+    body,
+    tagNames,
+    pinned,
+    baseRevision,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is NoteDraftRow &&
+          other.draftKey == this.draftKey &&
+          other.title == this.title &&
+          other.body == this.body &&
+          other.tagNames == this.tagNames &&
+          other.pinned == this.pinned &&
+          other.baseRevision == this.baseRevision &&
+          other.updatedAt == this.updatedAt);
+}
+
+class NoteDraftsCompanion extends UpdateCompanion<NoteDraftRow> {
+  final Value<String> draftKey;
+  final Value<String> title;
+  final Value<String> body;
+  final Value<String> tagNames;
+  final Value<bool> pinned;
+  final Value<int?> baseRevision;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const NoteDraftsCompanion({
+    this.draftKey = const Value.absent(),
+    this.title = const Value.absent(),
+    this.body = const Value.absent(),
+    this.tagNames = const Value.absent(),
+    this.pinned = const Value.absent(),
+    this.baseRevision = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  NoteDraftsCompanion.insert({
+    required String draftKey,
+    this.title = const Value.absent(),
+    this.body = const Value.absent(),
+    this.tagNames = const Value.absent(),
+    this.pinned = const Value.absent(),
+    this.baseRevision = const Value.absent(),
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  }) : draftKey = Value(draftKey),
+       updatedAt = Value(updatedAt);
+  static Insertable<NoteDraftRow> custom({
+    Expression<String>? draftKey,
+    Expression<String>? title,
+    Expression<String>? body,
+    Expression<String>? tagNames,
+    Expression<bool>? pinned,
+    Expression<int>? baseRevision,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (draftKey != null) 'draft_key': draftKey,
+      if (title != null) 'title': title,
+      if (body != null) 'body': body,
+      if (tagNames != null) 'tag_names': tagNames,
+      if (pinned != null) 'pinned': pinned,
+      if (baseRevision != null) 'base_revision': baseRevision,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  NoteDraftsCompanion copyWith({
+    Value<String>? draftKey,
+    Value<String>? title,
+    Value<String>? body,
+    Value<String>? tagNames,
+    Value<bool>? pinned,
+    Value<int?>? baseRevision,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return NoteDraftsCompanion(
+      draftKey: draftKey ?? this.draftKey,
+      title: title ?? this.title,
+      body: body ?? this.body,
+      tagNames: tagNames ?? this.tagNames,
+      pinned: pinned ?? this.pinned,
+      baseRevision: baseRevision ?? this.baseRevision,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (draftKey.present) {
+      map['draft_key'] = Variable<String>(draftKey.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (body.present) {
+      map['body'] = Variable<String>(body.value);
+    }
+    if (tagNames.present) {
+      map['tag_names'] = Variable<String>(tagNames.value);
+    }
+    if (pinned.present) {
+      map['pinned'] = Variable<bool>(pinned.value);
+    }
+    if (baseRevision.present) {
+      map['base_revision'] = Variable<int>(baseRevision.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('NoteDraftsCompanion(')
+          ..write('draftKey: $draftKey, ')
+          ..write('title: $title, ')
+          ..write('body: $body, ')
+          ..write('tagNames: $tagNames, ')
+          ..write('pinned: $pinned, ')
+          ..write('baseRevision: $baseRevision, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -1563,6 +2027,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $TagsTable tags = $TagsTable(this);
   late final $NoteTagsTable noteTags = $NoteTagsTable(this);
   late final $AppMetaTable appMeta = $AppMetaTable(this);
+  late final $NoteDraftsTable noteDrafts = $NoteDraftsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -1572,6 +2037,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     tags,
     noteTags,
     appMeta,
+    noteDrafts,
   ];
 }
 
@@ -2798,6 +3264,253 @@ typedef $$AppMetaTableProcessedTableManager =
       AppMetaData,
       PrefetchHooks Function()
     >;
+typedef $$NoteDraftsTableCreateCompanionBuilder = NoteDraftsCompanion Function({
+  required String draftKey,
+  Value<String> title,
+  Value<String> body,
+  Value<String> tagNames,
+  Value<bool> pinned,
+  Value<int?> baseRevision,
+  required DateTime updatedAt,
+  Value<int> rowid,
+});
+typedef $$NoteDraftsTableUpdateCompanionBuilder = NoteDraftsCompanion Function({
+  Value<String> draftKey,
+  Value<String> title,
+  Value<String> body,
+  Value<String> tagNames,
+  Value<bool> pinned,
+  Value<int?> baseRevision,
+  Value<DateTime> updatedAt,
+  Value<int> rowid,
+});
+
+class $$NoteDraftsTableFilterComposer
+    extends Composer<_$AppDatabase, $NoteDraftsTable> {
+  $$NoteDraftsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get draftKey => $composableBuilder(
+    column: $table.draftKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get tagNames => $composableBuilder(
+    column: $table.tagNames,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get pinned => $composableBuilder(
+    column: $table.pinned,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get baseRevision => $composableBuilder(
+    column: $table.baseRevision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$NoteDraftsTableOrderingComposer
+    extends Composer<_$AppDatabase, $NoteDraftsTable> {
+  $$NoteDraftsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get draftKey => $composableBuilder(
+    column: $table.draftKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get tagNames => $composableBuilder(
+    column: $table.tagNames,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get pinned => $composableBuilder(
+    column: $table.pinned,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get baseRevision => $composableBuilder(
+    column: $table.baseRevision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$NoteDraftsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $NoteDraftsTable> {
+  $$NoteDraftsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get draftKey =>
+      $composableBuilder(column: $table.draftKey, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get body =>
+      $composableBuilder(column: $table.body, builder: (column) => column);
+
+  GeneratedColumn<String> get tagNames =>
+      $composableBuilder(column: $table.tagNames, builder: (column) => column);
+
+  GeneratedColumn<bool> get pinned =>
+      $composableBuilder(column: $table.pinned, builder: (column) => column);
+
+  GeneratedColumn<int> get baseRevision => $composableBuilder(
+    column: $table.baseRevision,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$NoteDraftsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $NoteDraftsTable,
+          NoteDraftRow,
+          $$NoteDraftsTableFilterComposer,
+          $$NoteDraftsTableOrderingComposer,
+          $$NoteDraftsTableAnnotationComposer,
+          $$NoteDraftsTableCreateCompanionBuilder,
+          $$NoteDraftsTableUpdateCompanionBuilder,
+          (
+            NoteDraftRow,
+            BaseReferences<_$AppDatabase, $NoteDraftsTable, NoteDraftRow>,
+          ),
+          NoteDraftRow,
+          PrefetchHooks Function()
+        > {
+  $$NoteDraftsTableTableManager(_$AppDatabase db, $NoteDraftsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$NoteDraftsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$NoteDraftsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$NoteDraftsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> draftKey = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> body = const Value.absent(),
+                Value<String> tagNames = const Value.absent(),
+                Value<bool> pinned = const Value.absent(),
+                Value<int?> baseRevision = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => NoteDraftsCompanion(
+                draftKey: draftKey,
+                title: title,
+                body: body,
+                tagNames: tagNames,
+                pinned: pinned,
+                baseRevision: baseRevision,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String draftKey,
+                Value<String> title = const Value.absent(),
+                Value<String> body = const Value.absent(),
+                Value<String> tagNames = const Value.absent(),
+                Value<bool> pinned = const Value.absent(),
+                Value<int?> baseRevision = const Value.absent(),
+                required DateTime updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => NoteDraftsCompanion.insert(
+                draftKey: draftKey,
+                title: title,
+                body: body,
+                tagNames: tagNames,
+                pinned: pinned,
+                baseRevision: baseRevision,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$NoteDraftsTable, NoteDraftRow>(table),
+                  BaseReferences<_$AppDatabase, $NoteDraftsTable, NoteDraftRow>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$NoteDraftsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $NoteDraftsTable,
+      NoteDraftRow,
+      $$NoteDraftsTableFilterComposer,
+      $$NoteDraftsTableOrderingComposer,
+      $$NoteDraftsTableAnnotationComposer,
+      $$NoteDraftsTableCreateCompanionBuilder,
+      $$NoteDraftsTableUpdateCompanionBuilder,
+      (
+        NoteDraftRow,
+        BaseReferences<_$AppDatabase, $NoteDraftsTable, NoteDraftRow>,
+      ),
+      NoteDraftRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -2809,4 +3522,6 @@ class $AppDatabaseManager {
       $$NoteTagsTableTableManager(_db, _db.noteTags);
   $$AppMetaTableTableManager get appMeta =>
       $$AppMetaTableTableManager(_db, _db.appMeta);
+  $$NoteDraftsTableTableManager get noteDrafts =>
+      $$NoteDraftsTableTableManager(_db, _db.noteDrafts);
 }

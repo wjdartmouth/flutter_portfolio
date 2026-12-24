@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:field_notes/features/journal/data/app_database.dart';
 import 'package:field_notes/features/journal/data/drift_journal_repository.dart';
+import 'package:field_notes/features/journal/domain/editor_draft.dart';
 import 'package:field_notes/features/journal/domain/note.dart';
 import 'package:field_notes/features/journal/domain/note_draft.dart';
 import 'package:field_notes/features/journal/domain/search_hit.dart';
@@ -35,6 +36,17 @@ const String _liveTags = '''
     AND nt.deleted_at IS NULL
     AND t.deleted_at IS NULL)''';
 
+
+/// Schema 2 as shipped on 21 December 2026: schema 1 plus `revision` and the
+/// two list indexes.
+const String _v2Notes = '''
+CREATE TABLE "notes" ("id" TEXT NOT NULL, "title" TEXT NOT NULL, "body" TEXT NOT NULL DEFAULT '', "pinned" INTEGER NOT NULL DEFAULT 0 CHECK ("pinned" IN (0, 1)), "created_at" INTEGER NOT NULL, "updated_at" INTEGER NOT NULL, "deleted_at" INTEGER NULL, "revision" INTEGER NOT NULL DEFAULT 1, PRIMARY KEY ("id"));
+''';
+
+const String _v2Tags = '''
+CREATE TABLE "tags" ("id" TEXT NOT NULL, "name" TEXT NOT NULL, "normalized_name" TEXT NOT NULL, "created_at" INTEGER NOT NULL, "updated_at" INTEGER NOT NULL, "deleted_at" INTEGER NULL, "revision" INTEGER NOT NULL DEFAULT 1, PRIMARY KEY ("id"));
+''';
+
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
@@ -53,7 +65,7 @@ void main() {
   });
 
   test(
-    'migrates a real v1 database to v2 without losing notes, tags, or search',
+    'migrates a real v1 database to v3 without losing notes, tags, or search',
     () async {
       _writeV1Database(dbFile);
 
@@ -64,11 +76,11 @@ void main() {
         clock: () => DateTime.utc(2026, 12, 21, 10),
       );
 
-      expect(db.schemaVersion, 2);
+      expect(db.schemaVersion, 3);
       final QueryRow version = await db
           .customSelect('PRAGMA user_version')
           .getSingle();
-      expect(version.data.values.first, 2);
+      expect(version.data.values.first, 3);
 
       final List<Note> live = await repo.watchNotes().first;
       expect(live.map((Note n) => n.title).toSet(), <String>{
@@ -154,6 +166,126 @@ void main() {
       expect(tagRevision.read<int>('revision'), 1);
     },
   );
+
+
+  test(
+    'migrates a real v2 database to v3, adding note_drafts without data loss',
+    () async {
+      final Directory dir = Directory.systemTemp.createTempSync(
+        'field_notes_v2_',
+      );
+      addTearDown(() {
+        if (dir.existsSync()) {
+          dir.deleteSync(recursive: true);
+        }
+      });
+      final File file = File('${dir.path}/field_notes.sqlite');
+      _writeV2Database(file);
+
+      final AppDatabase db = AppDatabase(NativeDatabase(file));
+      addTearDown(db.close);
+      final DriftJournalRepository repo = DriftJournalRepository(
+        db,
+        clock: () => DateTime.utc(2026, 12, 24, 10),
+      );
+
+      expect(db.schemaVersion, 3);
+      final QueryRow version = await db
+          .customSelect('PRAGMA user_version')
+          .getSingle();
+      expect(version.data.values.first, 3);
+
+      // Notes, including the tombstone, keep their revisions and tags.
+      final List<Note> live = await repo.watchNotes().first;
+      expect(live.map((Note n) => n.title).toList(), <String>[
+        'Pinned kanji',
+        'Edited twice',
+      ]);
+      final Note edited = live.last;
+      expect(edited.revision, 3);
+      expect(edited.body, 'kanji body, edited');
+      expect(edited.tags.map((Tag t) => t.name), <String>['Study']);
+      expect(live.first.pinned, isTrue);
+
+      final List<Note> deleted = await repo.watchDeletedNotes().first;
+      expect(deleted.single.title, 'Deleted later');
+      expect(deleted.single.revision, 2);
+
+      final List<TagWithCount> tags = await repo.watchTags().first;
+      expect(tags.single.tag.name, 'Study');
+      expect(tags.single.tag.revision, 2);
+      expect(tags.single.noteCount, 2);
+
+      Future<int> count(String table) async {
+        final QueryRow row = await db
+            .customSelect('SELECT count(*) AS c FROM $table')
+            .getSingle();
+        return row.read<int>('c');
+      }
+
+      expect(await count('notes'), 3);
+      expect(await count('tags'), 2);
+      expect(await count('note_tags'), 3);
+      final QueryRow meta = await db
+          .customSelect("SELECT value FROM app_meta WHERE key = 'seeded.v1'")
+          .getSingle();
+      expect(meta.read<String>('value'), 'true');
+
+      final List<SearchHit> hits = await repo.watchSearch('kanji').first;
+      expect(hits.map((SearchHit h) => h.note.title).toSet(), <String>{
+        'Edited twice',
+        'Pinned kanji',
+      });
+      expect(await repo.watchSearch('gone').first, isEmpty);
+
+      // The new drafts table exists and is empty.
+      final QueryRow draftsTable = await db
+          .customSelect(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'note_drafts'",
+          )
+          .getSingle();
+      expect(draftsTable.read<String>('sql'), contains('"draft_key" TEXT'));
+      expect(await count('note_drafts'), 0);
+
+      await repo.saveDraft(
+        EditorDraft(
+          key: edited.id,
+          title: 'Draft after upgrade',
+          body: '',
+          tagNames: const <String>['Study'],
+          pinned: false,
+          updatedAt: DateTime.utc(2026, 12, 24, 10),
+          baseRevision: 3,
+        ),
+      );
+      final EditorDraft? draft = await repo.loadDraft(edited.id);
+      expect(draft?.title, 'Draft after upgrade');
+      expect(draft?.tagNames, <String>['Study']);
+      expect(draft?.baseRevision, 3);
+      expect(await count('note_drafts'), 1);
+
+      // The v2 indexes are still there.
+      final List<QueryRow> indexes = await db
+          .customSelect("SELECT name FROM sqlite_master WHERE type = 'index'")
+          .get();
+      final Set<String> names = <String>{
+        for (final QueryRow row in indexes) row.read<String>('name'),
+      };
+      expect(names, contains(AppDatabase.notesListIndex));
+      expect(names, contains(AppDatabase.noteTagsTagIndex));
+    },
+  );
+
+  test('a new v3 database has the note_drafts table', () async {
+    final AppDatabase db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final QueryRow row = await db
+        .customSelect(
+          "SELECT count(*) AS c FROM sqlite_master WHERE type = 'table' AND name = 'note_drafts'",
+        )
+        .getSingle();
+    expect(row.read<int>('c'), 1);
+  });
 }
 
 void _writeV1Database(File file) {
@@ -253,6 +385,114 @@ VALUES
       "INSERT INTO app_meta (key, value) VALUES ('seeded.v1', 'true');",
     );
     sqlite.execute('PRAGMA user_version = 1');
+  } finally {
+    sqlite.close();
+  }
+}
+
+void _writeV2Database(File file) {
+  final Database sqlite = sqlite3.open(file.path);
+  try {
+    sqlite.execute('PRAGMA foreign_keys = ON');
+    sqlite.execute(_v2Notes);
+    sqlite.execute(_v2Tags);
+    sqlite.execute(_v1NoteTags);
+    sqlite.execute(_v1AppMeta);
+    sqlite.execute(
+      'CREATE INDEX notes_deleted_at_pinned_updated_at '
+      'ON notes (deleted_at, pinned, updated_at)',
+    );
+    sqlite.execute(
+      'CREATE INDEX note_tags_tag_id_deleted_at '
+      'ON note_tags (tag_id, deleted_at)',
+    );
+    sqlite.execute('''
+CREATE VIRTUAL TABLE notes_fts USING fts5(
+  title,
+  body,
+  tags,
+  tokenize = "unicode61 remove_diacritics 2"
+)''');
+    sqlite.execute('''
+CREATE TRIGGER notes_fts_insert AFTER INSERT ON notes
+WHEN new.deleted_at IS NULL
+BEGIN
+  INSERT INTO notes_fts(rowid, title, body, tags)
+  SELECT n.rowid, n.title, n.body, $_liveTags FROM notes n WHERE n.id = new.id;
+END''');
+    sqlite.execute('''
+CREATE TRIGGER notes_fts_update AFTER UPDATE ON notes
+BEGIN
+  DELETE FROM notes_fts WHERE rowid = old.rowid;
+  INSERT INTO notes_fts(rowid, title, body, tags)
+  SELECT n.rowid, n.title, n.body, $_liveTags
+    FROM notes n
+   WHERE n.id = new.id AND n.deleted_at IS NULL;
+END''');
+    sqlite.execute('''
+CREATE TRIGGER notes_fts_delete AFTER DELETE ON notes
+BEGIN
+  DELETE FROM notes_fts WHERE rowid = old.rowid;
+END''');
+    for (final String event in <String>['INSERT', 'UPDATE', 'DELETE']) {
+      final String suffix = event.toLowerCase();
+      final String noteRef = event == 'DELETE' ? 'old.note_id' : 'new.note_id';
+      sqlite.execute('''
+CREATE TRIGGER note_tags_fts_$suffix AFTER $event ON note_tags
+BEGIN
+  DELETE FROM notes_fts
+   WHERE rowid = (SELECT rowid FROM notes WHERE id = $noteRef);
+  INSERT INTO notes_fts(rowid, title, body, tags)
+  SELECT n.rowid, n.title, n.body, $_liveTags
+    FROM notes n
+   WHERE n.id = $noteRef AND n.deleted_at IS NULL;
+END''');
+      sqlite.execute('''
+CREATE TRIGGER tags_fts_$suffix AFTER $event ON tags
+BEGIN
+  DELETE FROM notes_fts
+   WHERE rowid IN (
+     SELECT n.rowid FROM notes n
+       JOIN note_tags nt ON nt.note_id = n.id
+      WHERE nt.tag_id = ${event == 'DELETE' ? 'old.id' : 'new.id'}
+   );
+  INSERT INTO notes_fts(rowid, title, body, tags)
+  SELECT n.rowid, n.title, n.body, $_liveTags
+    FROM notes n
+   WHERE n.deleted_at IS NULL
+     AND n.id IN (
+       SELECT note_id FROM note_tags
+        WHERE tag_id = ${event == 'DELETE' ? 'old.id' : 'new.id'}
+     );
+END''');
+    }
+
+    const int created = 1797499800; // 2026-12-17 09:30 UTC
+    const int later = 1797845400; // 2026-12-21 09:30 UTC
+    sqlite.execute('''
+INSERT INTO notes (id, title, body, pinned, created_at, updated_at, deleted_at, revision)
+VALUES
+  ('note_edited', 'Edited twice', 'kanji body, edited', 0, $created, $later, NULL, 3),
+  ('note_pinned', 'Pinned kanji', 'still live', 1, $created, $created, NULL, 1),
+  ('note_deleted', 'Deleted later', 'gone', 0, $created, $later, $later, 2);
+''');
+    sqlite.execute('''
+INSERT INTO tags (id, name, normalized_name, created_at, updated_at, deleted_at, revision)
+VALUES
+  ('tag_study', 'Study', 'study', $created, $later, NULL, 2),
+  ('tag_old', 'Old', 'old', $created, $later, $later, 2);
+''');
+    sqlite.execute('''
+INSERT INTO note_tags (note_id, tag_id, created_at, updated_at, deleted_at)
+VALUES
+  ('note_edited', 'tag_study', $created, $created, NULL),
+  ('note_pinned', 'tag_study', $created, $created, NULL),
+  ('note_edited', 'tag_old', $created, $later, $later);
+''');
+    sqlite.execute(
+      "INSERT INTO app_meta (key, value) VALUES ('seeded.v1', 'true');",
+    );
+    sqlite.execute('PRAGMA user_version = 2');
   } finally {
     sqlite.close();
   }

@@ -6,6 +6,7 @@ import 'package:field_notes/features/journal/data/app_database.dart';
 import 'package:field_notes/features/journal/data/drift_journal_repository.dart';
 import 'package:field_notes/features/journal/data/journal_repository.dart';
 import 'package:field_notes/features/journal/domain/note_sort.dart';
+import 'package:field_notes/features/settings/data/backup_store.dart';
 import 'package:field_notes/features/settings/data/sort_preferences.dart';
 import 'package:field_notes/features/settings/data/theme_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,12 +23,14 @@ class TestJournal {
     this.repository,
     this.themePreferences,
     this.sortPreferences,
+    this.backupStore,
   );
 
   final AppDatabase database;
   final JournalRepository repository;
   final InMemoryThemePreferences themePreferences;
   final InMemorySortPreferences sortPreferences;
+  final InMemoryBackupStore backupStore;
 
   static Future<TestJournal> create({
     bool seeded = false,
@@ -48,6 +51,7 @@ class TestJournal {
       repository,
       InMemoryThemePreferences(themeMode),
       sortPreferences ?? InMemorySortPreferences(noteSort),
+      InMemoryBackupStore(clock: () => testNow),
     );
   }
 
@@ -56,6 +60,7 @@ class TestJournal {
     themePreferencesProvider.overrideWithValue(themePreferences),
     sortPreferencesProvider.overrideWithValue(sortPreferences),
     clockProvider.overrideWithValue(() => testNow),
+    backupStoreProvider.overrideWithValue(backupStore),
   ];
 }
 
@@ -68,6 +73,7 @@ Future<TestJournal> pumpFieldNotes(
   NoteSort noteSort = NoteSort.updated,
   InMemorySortPreferences? sortPreferences,
   TestJournal? journal,
+  BackupStore? backupStore,
 }) async {
   final TestJournal opened =
       journal ??
@@ -84,6 +90,8 @@ Future<TestJournal> pumpFieldNotes(
         ...opened.overrides,
         if (repository != null)
           journalRepositoryProvider.overrideWithValue(repository),
+        if (backupStore != null)
+          backupStoreProvider.overrideWithValue(backupStore),
       ],
       child: FieldNotesApp(router: router),
     ),

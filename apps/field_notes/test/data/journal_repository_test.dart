@@ -32,9 +32,9 @@ void main() {
     return notes.map((Note n) => n.title).toList();
   }
 
-  test('a new database is empty and starts at schema version 2', () async {
+  test('a new database is empty and starts at schema version 3', () async {
     expect(await titles(), isEmpty);
-    expect(db.schemaVersion, 2);
+    expect(db.schemaVersion, 3);
     final stats = await repo.stats();
     expect(stats.noteCount, 0);
     expect(stats.tagCount, 0);

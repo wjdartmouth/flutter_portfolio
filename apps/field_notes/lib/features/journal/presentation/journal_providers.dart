@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../settings/data/sort_preferences.dart';
 import '../data/journal_repository.dart';
+import '../domain/editor_draft.dart';
 import '../domain/note.dart';
 import '../domain/note_draft.dart';
 import '../domain/note_sort.dart';
@@ -180,4 +181,10 @@ class JournalActions {
       _repository.renameTag(id, name);
 
   Future<void> deleteTag(String id) => _repository.deleteTag(id);
+
+  Future<EditorDraft?> loadDraft(String key) => _repository.loadDraft(key);
+
+  Future<void> saveDraft(EditorDraft draft) => _repository.saveDraft(draft);
+
+  Future<void> clearDraft(String key) => _repository.clearDraft(key);
 }

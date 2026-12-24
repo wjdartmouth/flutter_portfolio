@@ -117,6 +117,19 @@ class SettingsScreen extends ConsumerWidget {
                 onTap: () => context.push('/settings/trash'),
               ),
             ),
+            const SizedBox(height: 8),
+            Card(
+              child: ListTile(
+                key: const Key('open-backups'),
+                leading: const Icon(Icons.save_alt_rounded),
+                title: const Text('Backup'),
+                subtitle: const Text(
+                  'Save a copy of your journal, or restore one',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => context.push('/settings/backups'),
+              ),
+            ),
             const SizedBox(height: 36),
             Text('About', style: theme.textTheme.headlineSmall),
             const SizedBox(height: 8),
