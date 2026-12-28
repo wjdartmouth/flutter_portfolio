@@ -18,6 +18,9 @@ class _FailingRepository implements JournalRepository {
   }
 
   @override
+  int get schemaVersion => 4;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -34,11 +37,20 @@ class _PendingRepository implements JournalRepository {
   }
 
   @override
+  int get schemaVersion => 4;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 Future<void> _search(WidgetTester tester, String text) async {
   await tester.enterText(find.byKey(const Key('search-field')), text);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _submitSearch(WidgetTester tester, String text) async {
+  await _search(tester, text);
+  await tester.testTextInput.receiveAction(TextInputAction.search);
   await tester.pumpAndSettle();
 }
 
@@ -103,6 +115,97 @@ void main() {
 
     // The query is kept while the result is open.
     expect(find.text('2 results'), findsOneWidget);
+
+    await closeFieldNotes(tester, journal);
+  });
+
+  testWidgets(
+    'recent searches appear after submit, run again, and can be cleared',
+    (WidgetTester tester) async {
+      final TestJournal journal = await pumpFieldNotes(
+        tester,
+        seeded: true,
+        initialLocation: '/search',
+      );
+
+      await _search(tester, 'snippet');
+      expect(find.text('1 result'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('clear-search')));
+      await tester.pumpAndSettle();
+      expect(find.text('Find a note'), findsOneWidget);
+      expect(find.text('Recent searches'), findsNothing);
+
+      await _submitSearch(tester, 'snippet');
+      expect(find.text('1 result'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('clear-search')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('recent-searches')), findsOneWidget);
+      expect(find.text('Recent searches'), findsOneWidget);
+      expect(find.text('snippet'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('recent-search-snippet')));
+      await tester.pumpAndSettle();
+      expect(find.text('1 result'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('search-field')))
+            .controller!
+            .text,
+        'snippet',
+      );
+
+      await tester.tap(find.byKey(const Key('clear-search')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('delete-recent-search-snippet')));
+      await tester.pumpAndSettle();
+      expect(find.text('Find a note'), findsOneWidget);
+
+      await _submitSearch(tester, 'sqlite');
+      await tester.tap(find.byKey(const Key('clear-search')));
+      await tester.pumpAndSettle();
+      expect(find.text('sqlite'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('clear-recent-searches')));
+      await tester.pumpAndSettle();
+      expect(find.text('Find a note'), findsOneWidget);
+      expect(
+        await tester.runAsync(
+          () => journal.repository.watchRecentSearches().first,
+        ),
+        isEmpty,
+      );
+
+      await closeFieldNotes(tester, journal);
+    },
+  );
+
+  testWidgets('tapping a search hit records the query', (
+    WidgetTester tester,
+  ) async {
+    final TestJournal journal = await pumpFieldNotes(
+      tester,
+      seeded: true,
+      initialLocation: '/search',
+    );
+
+    await _search(tester, 'sqlite');
+    expect(find.text('2 results'), findsOneWidget);
+    await tester.tap(find.text('Soft deletes and sync'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit note'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('clear-search')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Recent searches'), findsOneWidget);
+    expect(find.text('sqlite'), findsOneWidget);
+    expect(
+      (await tester.runAsync(
+        () => journal.repository.watchRecentSearches().first,
+      ))!.single.queryText,
+      'sqlite',
+    );
 
     await closeFieldNotes(tester, journal);
   });
@@ -272,8 +375,8 @@ void main() {
 
     expect(find.text('6'), findsOneWidget);
     expect(find.text('7'), findsOneWidget);
-    expect(find.byKey(const Key('open-recently-deleted')), findsOneWidget);
-    expect(find.text('Trash is empty'), findsOneWidget);
+    expect(find.text('Schema version'), findsOneWidget);
+    expect(find.text('v4'), findsOneWidget);
 
     await tester.tap(find.text('Dark'));
     await tester.pumpAndSettle();
@@ -282,6 +385,28 @@ void main() {
       find.byType(MaterialApp),
     );
     expect(app.themeMode, ThemeMode.dark);
+
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('rebuild-search-index')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.byKey(const Key('rebuild-search-index')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('rebuild-search-index')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('rebuild-search-index')));
+    await tester.pumpAndSettle();
+    expect(find.text('Search index rebuilt. Indexed 6 notes.'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('open-recently-deleted')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.byKey(const Key('open-recently-deleted')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('open-recently-deleted')), findsOneWidget);
+    expect(find.text('Trash is empty'), findsOneWidget);
 
     await closeFieldNotes(tester, journal);
   });

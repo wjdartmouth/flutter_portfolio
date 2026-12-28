@@ -50,7 +50,7 @@ Spaced-repetition flashcards. Pillar: state management, navigation, and forms.
 
 Offline-first learning journal. Pillar: local database and persistence. The window is longer because it overlaps the late-December holidays.
 
-**Status:** Started 17 December 2026. The core landed that day: a Drift (SQLite) database behind a repository, notes with tags, pin, and soft delete with undo, SQLite FTS5 full-text search with highlighted results, tag browsing, renaming, and deletion, and Settings with a persisted theme mode and storage counts. The schema uses stable ids, created and updated timestamps, and soft-delete tombstones so sync could be added later without a rewrite. A 21 December 2026 polish added a real v1 → v2 migration with a monotonic revision on notes and tags and list indexes, Recently Deleted with restore and permanent purge, and a persisted note sort order. A 24 December 2026 polish added journal backups with restore under Settings → Backup, unsaved editor draft recovery, and a v2 → v3 migration that adds a `note_drafts` table. The phase stays in progress through 4 January 2027. Screenshots remain for the February polish pass.
+**Status:** Started 17 December 2026. The core landed that day: a Drift (SQLite) database behind a repository, notes with tags, pin, and soft delete with undo, SQLite FTS5 full-text search with highlighted results, tag browsing, renaming, and deletion, and Settings with a persisted theme mode and storage counts. The schema uses stable ids, created and updated timestamps, and soft-delete tombstones so sync could be added later without a rewrite. A 21 December 2026 polish added a real v1 → v2 migration with a monotonic revision on notes and tags and list indexes, Recently Deleted with restore and permanent purge, and a persisted note sort order. A 24 December 2026 polish added journal backups with restore under Settings → Backup, unsaved editor draft recovery, and a v2 → v3 migration that adds a `note_drafts` table. A 28 December 2026 polish added persisted recent searches with a v3 → v4 migration, an FTS5 index rebuild under Settings → Storage, and Copy as Markdown in the note editor. The phase stays in progress through 4 January 2027. Screenshots remain for the February polish pass.
 
 - Notes with tags and full-text search
 - Drift (SQLite) behind a repository, local database as the source of truth
@@ -61,6 +61,10 @@ Offline-first learning journal. Pillar: local database and persistence. The wind
 - Journal backups (24 December 2026) under Settings → Backup: versioned JSON snapshots in a `backups` folder, listed newest first, restore after confirmation in one transaction with the FTS5 index rebuilt and invalid files refused without changing data, delete after confirmation
 - Unsaved draft recovery (24 December 2026): the editor saves in-progress writing after a short pause and when the app is paused, and offers "Restore unsaved draft?" with Restore / Discard when reopened
 - Schema version 3 (24 December 2026): `note_drafts` table, v2 → v3 migration, and a migration test from a real v2 database
+- Recent searches (28 December 2026): queries recorded on submit or when a hit is opened, listed on an empty Search screen, with per-item delete and Clear
+- Schema version 4 (28 December 2026): `recent_searches` table, v3 → v4 migration, and a migration test from a real v3 database
+- Settings → Storage shows the schema version and can rebuild the FTS5 index from live notes and tags
+- Copy as Markdown in the note editor, using a domain formatter for title, tags, and body
 - About five screens. Out of scope: cloud sync, collaboration, a full rich-text suite
 
 ## Phase 4 — EdPath (5–18 Jan 2027)

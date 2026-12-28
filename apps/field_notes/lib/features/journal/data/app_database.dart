@@ -91,16 +91,34 @@ class AppMeta extends Table {
   Set<Column<Object>> get primaryKey => <Column<Object>>{key};
 }
 
+/// Recent full-text searches, kept so the Search screen can offer them again.
+///
+/// [normalizedQuery] is the lower-cased, collapsed-whitespace key, so
+/// repeating a search updates the same row. [queryText] is the trimmed query
+/// as last typed. [searchedAt] orders the list, most recent first.
+@DataClassName('RecentSearchRow')
+class RecentSearches extends Table {
+  TextColumn get normalizedQuery => text()();
+  TextColumn get queryText => text()();
+  DateTimeColumn get searchedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => <Column<Object>>{normalizedQuery};
+}
+
 /// Local SQLite database, the source of truth for notes and tags.
 ///
 /// Schema history: version 2 (21 December 2026) added `revision` and list
 /// indexes; version 3 (24 December 2026) added [noteDrafts] for unsaved
-/// editor drafts.
+/// editor drafts; version 4 (28 December 2026) added [recentSearches] for
+/// persisted search history.
 ///
 /// The FTS5 index `notes_fts` is a virtual table created in [migration]. It
 /// is kept in step with [notes], [tags], and [noteTags] by triggers, so no
 /// write path can forget to update it.
-@DriftDatabase(tables: <Type>[Notes, Tags, NoteTags, AppMeta, NoteDrafts])
+@DriftDatabase(
+  tables: <Type>[Notes, Tags, NoteTags, AppMeta, NoteDrafts, RecentSearches],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
@@ -111,9 +129,10 @@ class AppDatabase extends _$AppDatabase {
 
   static const String notesListIndex = 'notes_deleted_at_pinned_updated_at';
   static const String noteTagsTagIndex = 'note_tags_tag_id_deleted_at';
+  static const String recentSearchesIndex = 'recent_searches_searched_at';
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -121,6 +140,7 @@ class AppDatabase extends _$AppDatabase {
       await m.createAll();
       await _createSearchIndex();
       await _createIndexes();
+      await _createRecentSearchIndex();
     },
     onUpgrade: (Migrator m, int from, int to) async {
       if (from < 2) {
@@ -130,6 +150,10 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 3) {
         await m.createTable(noteDrafts);
+      }
+      if (from < 4) {
+        await m.createTable(recentSearches);
+        await _createRecentSearchIndex();
       }
     },
     beforeOpen: (OpeningDetails details) async {
@@ -146,6 +170,14 @@ class AppDatabase extends _$AppDatabase {
     await customStatement(
       'CREATE INDEX IF NOT EXISTS $noteTagsTagIndex '
       'ON note_tags (tag_id, deleted_at)',
+    );
+  }
+
+  /// Recent searches are listed newest first.
+  Future<void> _createRecentSearchIndex() async {
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS $recentSearchesIndex '
+      'ON recent_searches (searched_at)',
     );
   }
 

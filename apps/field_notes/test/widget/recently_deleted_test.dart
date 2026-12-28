@@ -23,6 +23,9 @@ class _FailingDeletedRepository implements JournalRepository {
   }
 
   @override
+  int get schemaVersion => 4;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -39,6 +42,9 @@ class _PendingDeletedRepository implements JournalRepository {
       const JournalStats(noteCount: 0, tagCount: 0, deletedNoteCount: 0),
     );
   }
+
+  @override
+  int get schemaVersion => 4;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -59,6 +65,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('1'), findsWidgets);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('open-recently-deleted')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.byKey(const Key('open-recently-deleted')));
     await tester.pumpAndSettle();
 
@@ -73,8 +84,9 @@ void main() {
     expect(find.text('Trash is empty'), findsOneWidget);
     expect(await journal.repository.findNote(id), isNotNull);
     expect(
-      (await journal.repository.watchSearch('Undo').first)
-          .map((hit) => hit.note.title),
+      (await journal.repository.watchSearch('Undo').first).map(
+        (hit) => hit.note.title,
+      ),
       <String>['Undo later'],
     );
 

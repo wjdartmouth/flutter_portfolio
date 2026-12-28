@@ -104,7 +104,7 @@ void main() {
       final Map<String, String> ids = await buildJournal();
       final JournalBackup backup = await repo.exportBackup();
 
-      expect(backup.schemaVersion, 3);
+      expect(backup.schemaVersion, 4);
       expect(backup.formatVersion, 1);
       expect(backup.createdAt, now);
       expect(backup.notes, hasLength(3));
@@ -240,7 +240,7 @@ void main() {
     },
   );
 
-  test('restore clears unsaved drafts', () async {
+  test('restore clears unsaved drafts and recent searches', () async {
     await buildJournal();
     final JournalBackup backup = await repo.exportBackup();
     await repo.saveDraft(
@@ -253,8 +253,10 @@ void main() {
         updatedAt: now,
       ),
     );
+    await repo.recordRecentSearch('kanji');
     await repo.restoreBackup(backup);
     expect(await repo.loadDraft('new'), null);
+    expect(await repo.watchRecentSearches().first, isEmpty);
   });
 
   group('BackupService', () {

@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/widgets/status_views.dart';
 import '../domain/note.dart';
+import '../domain/recent_search.dart';
 import '../domain/search_hit.dart';
 import '../domain/search_query.dart';
 import 'journal_providers.dart';
@@ -37,6 +40,19 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   void _clear() {
     _controller.clear();
     ref.read(searchQueryProvider.notifier).setText('');
+  }
+
+  void _runQuery(String text) {
+    _controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    ref.read(searchQueryProvider.notifier).setText(text);
+    unawaited(ref.read(journalActionsProvider).recordRecentSearch(text));
+  }
+
+  void _recordSubmit(String value) {
+    unawaited(ref.read(journalActionsProvider).recordRecentSearch(value));
   }
 
   @override
@@ -86,6 +102,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     onChanged: (String value) {
                       ref.read(searchQueryProvider.notifier).setText(value);
                     },
+                    onSubmitted: _recordSubmit,
                     decoration: InputDecoration(
                       hintText: 'Search your journal',
                       prefixIcon: const Icon(Icons.search_rounded),
@@ -129,16 +146,109 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             Expanded(
               child: hasTerms
                   ? _Results(query: query)
-                  : MessageView(
-                      title: 'Find a note',
-                      body: query.tagId == null
-                          ? 'Type a word to search titles, notes, and tags. Matches are highlighted.'
-                          : 'Type a word to search within the selected tag.',
-                    ),
+                  : _IdleSearch(query: query, onRun: _runQuery),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _IdleSearch extends ConsumerWidget {
+  const _IdleSearch({required this.query, required this.onRun});
+
+  final SearchState query;
+  final ValueChanged<String> onRun;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AsyncValue<List<RecentSearch>> recent = ref.watch(
+      recentSearchesProvider,
+    );
+    return recent.when(
+      skipLoadingOnReload: true,
+      loading: () => MessageView(
+        title: 'Find a note',
+        body: query.tagId == null
+            ? 'Type a word to search titles, notes, and tags. Matches are highlighted.'
+            : 'Type a word to search within the selected tag.',
+      ),
+      error: (Object error, StackTrace stackTrace) {
+        return ErrorView(
+          message: 'Recent searches are not available right now.',
+          onRetry: () => ref.invalidate(recentSearchesProvider),
+        );
+      },
+      data: (List<RecentSearch> items) {
+        if (items.isEmpty) {
+          return MessageView(
+            title: 'Find a note',
+            body: query.tagId == null
+                ? 'Type a word to search titles, notes, and tags. Matches are highlighted.'
+                : 'Type a word to search within the selected tag.',
+          );
+        }
+        return _RecentSearchList(items: items, onRun: onRun);
+      },
+    );
+  }
+}
+
+class _RecentSearchList extends ConsumerWidget {
+  const _RecentSearchList({required this.items, required this.onRun});
+
+  final List<RecentSearch> items;
+  final ValueChanged<String> onRun;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ThemeData theme = Theme.of(context);
+    return ListView(
+      key: const Key('recent-searches'),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                'Recent searches',
+                style: theme.textTheme.titleMedium,
+              ),
+            ),
+            TextButton(
+              key: const Key('clear-recent-searches'),
+              onPressed: () {
+                unawaited(
+                  ref.read(journalActionsProvider).clearRecentSearches(),
+                );
+              },
+              child: const Text('Clear'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        for (final RecentSearch item in items)
+          ListTile(
+            key: Key('recent-search-${item.normalizedQuery}'),
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.history_rounded),
+            title: Text(item.queryText),
+            onTap: () => onRun(item.queryText),
+            trailing: IconButton(
+              key: Key('delete-recent-search-${item.normalizedQuery}'),
+              tooltip: 'Remove ${item.queryText}',
+              onPressed: () {
+                unawaited(
+                  ref
+                      .read(journalActionsProvider)
+                      .deleteRecentSearch(item.normalizedQuery),
+                );
+              },
+              icon: const Icon(Icons.close_rounded),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -195,7 +305,14 @@ class _Results extends ConsumerWidget {
             final SearchHit hit = hits[index - 1];
             return NoteCard(
               note: hit.note,
-              onOpen: () => context.push('/notes/${hit.note.id}'),
+              onOpen: () {
+                unawaited(
+                  ref
+                      .read(journalActionsProvider)
+                      .recordRecentSearch(query.text),
+                );
+                context.push('/notes/${hit.note.id}');
+              },
               title: HighlightedText(
                 segments: hit.title,
                 style: theme.textTheme.titleLarge,

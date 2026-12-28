@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +11,7 @@ import '../../../../shared/widgets/status_views.dart';
 import '../domain/editor_draft.dart';
 import '../domain/note.dart';
 import '../domain/note_draft.dart';
+import '../domain/note_markdown.dart';
 import '../domain/validation.dart';
 import 'journal_providers.dart';
 import 'widgets/character_count.dart';
@@ -272,6 +274,32 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen>
     }
   }
 
+  bool get _hasCopyableContent =>
+      _title.text.trim().isNotEmpty || _body.text.trim().isNotEmpty;
+
+  Future<void> _copyAsMarkdown() async {
+    if (!_hasCopyableContent) {
+      return;
+    }
+    final Note snapshot = Note(
+      id: widget.noteId ?? '',
+      title: _title.text,
+      body: _body.text,
+      createdAt: _loaded?.createdAt ?? _clock(),
+      updatedAt: _loaded?.updatedAt ?? _clock(),
+      pinned: _pinned,
+      tags: <Tag>[
+        for (final String name in _effectiveTags) Tag(id: name, name: name),
+      ],
+    );
+    await Clipboard.setData(ClipboardData(text: NoteMarkdown.format(snapshot)));
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Copied as Markdown')));
+  }
+
   Future<void> _delete() async {
     final Note? note = _loaded;
     if (note == null) {
@@ -389,6 +417,13 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen>
         appBar: AppBar(
           title: Text(_isEditing ? 'Edit note' : 'New note'),
           actions: <Widget>[
+            if (_hasCopyableContent)
+              IconButton(
+                key: const Key('copy-as-markdown'),
+                tooltip: 'Copy as Markdown',
+                onPressed: _copyAsMarkdown,
+                icon: const Icon(Icons.content_copy_rounded),
+              ),
             IconButton(
               key: const Key('toggle-pin'),
               tooltip: _pinned ? 'Unpin note' : 'Pin note',

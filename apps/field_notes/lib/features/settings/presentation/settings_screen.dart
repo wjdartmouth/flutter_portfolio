@@ -21,6 +21,7 @@ class SettingsScreen extends ConsumerWidget {
           orElse: () => ThemeMode.system,
         );
     final AsyncValue<JournalStats> stats = ref.watch(journalStatsProvider);
+    final int schemaVersion = ref.watch(schemaVersionProvider);
 
     return Scaffold(
       body: SafeArea(
@@ -92,11 +93,17 @@ class SettingsScreen extends ConsumerWidget {
                         value: '${value.deletedNoteCount}',
                       ),
                       const _DatabaseSizeRow(),
+                      _StatRow(
+                        label: 'Schema version',
+                        value: 'v$schemaVersion',
+                      ),
                     ],
                   ),
                 ),
               ),
             ),
+            const SizedBox(height: 8),
+            const _RebuildSearchIndexTile(),
             const SizedBox(height: 8),
             Card(
               child: ListTile(
@@ -139,6 +146,76 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _RebuildSearchIndexTile extends ConsumerStatefulWidget {
+  const _RebuildSearchIndexTile();
+
+  @override
+  ConsumerState<_RebuildSearchIndexTile> createState() =>
+      _RebuildSearchIndexTileState();
+}
+
+class _RebuildSearchIndexTileState
+    extends ConsumerState<_RebuildSearchIndexTile> {
+  bool _busy = false;
+
+  Future<void> _rebuild() async {
+    if (_busy) {
+      return;
+    }
+    setState(() => _busy = true);
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    try {
+      final int indexed = await ref
+          .read(journalActionsProvider)
+          .rebuildSearchIndex();
+      if (!mounted) {
+        return;
+      }
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            indexed == 1
+                ? 'Search index rebuilt. Indexed 1 note.'
+                : 'Search index rebuilt. Indexed $indexed notes.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Could not rebuild the search index.')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        key: const Key('rebuild-search-index'),
+        leading: const Icon(Icons.manage_search_rounded),
+        title: const Text('Rebuild search index'),
+        subtitle: const Text(
+          'Rewrite the full-text index from the notes and tags on this device',
+        ),
+        trailing: _busy
+            ? const SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.refresh_rounded),
+        onTap: _busy ? null : _rebuild,
       ),
     );
   }

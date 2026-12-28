@@ -36,7 +36,6 @@ const String _liveTags = '''
     AND nt.deleted_at IS NULL
     AND t.deleted_at IS NULL)''';
 
-
 /// Schema 2 as shipped on 21 December 2026: schema 1 plus `revision` and the
 /// two list indexes.
 const String _v2Notes = '''
@@ -65,7 +64,7 @@ void main() {
   });
 
   test(
-    'migrates a real v1 database to v3 without losing notes, tags, or search',
+    'migrates a real v1 database to v4 without losing notes, tags, or search',
     () async {
       _writeV1Database(dbFile);
 
@@ -76,11 +75,11 @@ void main() {
         clock: () => DateTime.utc(2026, 12, 21, 10),
       );
 
-      expect(db.schemaVersion, 3);
+      expect(db.schemaVersion, 4);
       final QueryRow version = await db
           .customSelect('PRAGMA user_version')
           .getSingle();
-      expect(version.data.values.first, 3);
+      expect(version.data.values.first, 4);
 
       final List<Note> live = await repo.watchNotes().first;
       expect(live.map((Note n) => n.title).toSet(), <String>{
@@ -115,9 +114,7 @@ void main() {
           .getSingle();
       expect(linkCount.read<int>('c'), 2);
       final QueryRow meta = await db
-          .customSelect(
-            "SELECT value FROM app_meta WHERE key = 'seeded.v1'",
-          )
+          .customSelect("SELECT value FROM app_meta WHERE key = 'seeded.v1'")
           .getSingle();
       expect(meta.read<String>('value'), 'true');
 
@@ -167,9 +164,8 @@ void main() {
     },
   );
 
-
   test(
-    'migrates a real v2 database to v3, adding note_drafts without data loss',
+    'migrates a real v2 database to v4, adding note_drafts without data loss',
     () async {
       final Directory dir = Directory.systemTemp.createTempSync(
         'field_notes_v2_',
@@ -189,11 +185,11 @@ void main() {
         clock: () => DateTime.utc(2026, 12, 24, 10),
       );
 
-      expect(db.schemaVersion, 3);
+      expect(db.schemaVersion, 4);
       final QueryRow version = await db
           .customSelect('PRAGMA user_version')
           .getSingle();
-      expect(version.data.values.first, 3);
+      expect(version.data.values.first, 4);
 
       // Notes, including the tombstone, keep their revisions and tags.
       final List<Note> live = await repo.watchNotes().first;
@@ -276,15 +272,137 @@ void main() {
     },
   );
 
-  test('a new v3 database has the note_drafts table', () async {
+  test('a new v4 database has the note_drafts and recent_searches tables', () async {
     final AppDatabase db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
-    final QueryRow row = await db
+    Future<int> tableCount(String name) async {
+      final QueryRow row = await db
+          .customSelect(
+            "SELECT count(*) AS c FROM sqlite_master WHERE type = 'table' AND name = '$name'",
+          )
+          .getSingle();
+      return row.read<int>('c');
+    }
+
+    expect(await tableCount('note_drafts'), 1);
+    expect(await tableCount('recent_searches'), 1);
+    final QueryRow index = await db
         .customSelect(
-          "SELECT count(*) AS c FROM sqlite_master WHERE type = 'table' AND name = 'note_drafts'",
+          "SELECT count(*) AS c FROM sqlite_master WHERE type = 'index' AND name = '${AppDatabase.recentSearchesIndex}'",
         )
         .getSingle();
-    expect(row.read<int>('c'), 1);
+    expect(index.read<int>('c'), 1);
+  });
+
+  test('migrates a real v3 database to v4, adding recent_searches without data loss', () async {
+    final Directory dir = Directory.systemTemp.createTempSync(
+      'field_notes_v3_',
+    );
+    addTearDown(() {
+      if (dir.existsSync()) {
+        dir.deleteSync(recursive: true);
+      }
+    });
+    final File file = File('${dir.path}/field_notes.sqlite');
+    _writeV3Database(file);
+
+    final AppDatabase db = AppDatabase(NativeDatabase(file));
+    addTearDown(db.close);
+    DateTime now = DateTime.utc(2026, 12, 28, 10);
+    final DriftJournalRepository repo = DriftJournalRepository(
+      db,
+      clock: () => now,
+    );
+
+    expect(db.schemaVersion, 4);
+    final QueryRow version = await db
+        .customSelect('PRAGMA user_version')
+        .getSingle();
+    expect(version.data.values.first, 4);
+
+    final List<Note> live = await repo.watchNotes().first;
+    expect(live.map((Note n) => n.title).toList(), <String>[
+      'Pinned kanji',
+      'Edited twice',
+    ]);
+    final Note edited = live.last;
+    expect(edited.revision, 3);
+    expect(edited.body, 'kanji body, edited');
+    expect(edited.tags.map((Tag t) => t.name), <String>['Study']);
+    expect(live.first.pinned, isTrue);
+
+    final List<Note> deleted = await repo.watchDeletedNotes().first;
+    expect(deleted.single.title, 'Deleted later');
+    expect(deleted.single.revision, 2);
+
+    final List<TagWithCount> tags = await repo.watchTags().first;
+    expect(tags.single.tag.name, 'Study');
+    expect(tags.single.tag.revision, 2);
+    expect(tags.single.noteCount, 2);
+
+    Future<int> count(String table) async {
+      final QueryRow row = await db
+          .customSelect('SELECT count(*) AS c FROM $table')
+          .getSingle();
+      return row.read<int>('c');
+    }
+
+    expect(await count('notes'), 3);
+    expect(await count('tags'), 2);
+    expect(await count('note_tags'), 3);
+    expect(await count('note_drafts'), 1);
+    final QueryRow meta = await db
+        .customSelect("SELECT value FROM app_meta WHERE key = 'seeded.v1'")
+        .getSingle();
+    expect(meta.read<String>('value'), 'true');
+
+    final EditorDraft? draft = await repo.loadDraft(edited.id);
+    expect(draft?.title, 'Draft from v3');
+    expect(draft?.tagNames, <String>['Study']);
+
+    final List<SearchHit> hits = await repo.watchSearch('kanji').first;
+    expect(hits.map((SearchHit h) => h.note.title).toSet(), <String>{
+      'Edited twice',
+      'Pinned kanji',
+    });
+    expect(await repo.watchSearch('gone').first, isEmpty);
+    expect(await repo.watchSearch('study').first, isNotEmpty);
+
+    final QueryRow recentTable = await db
+        .customSelect(
+          "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'recent_searches'",
+        )
+        .getSingle();
+    expect(
+      recentTable.read<String>('sql'),
+      contains('"normalized_query" TEXT'),
+    );
+    expect(await count('recent_searches'), 0);
+
+    await repo.recordRecentSearch('  Kanji  ');
+    final recent = await repo.watchRecentSearches().first;
+    expect(recent.single.queryText, 'Kanji');
+    expect(recent.single.normalizedQuery, 'kanji');
+    expect(await count('recent_searches'), 1);
+
+    now = now.add(const Duration(minutes: 1));
+    await repo.recordRecentSearch('kanji practice');
+    now = now.add(const Duration(minutes: 1));
+    await repo.recordRecentSearch('KANJI');
+    final List<String> queries = (await repo.watchRecentSearches().first)
+        .map((search) => search.queryText)
+        .toList();
+    expect(queries, <String>['KANJI', 'kanji practice']);
+
+    final List<QueryRow> indexes = await db
+        .customSelect("SELECT name FROM sqlite_master WHERE type = 'index'")
+        .get();
+    final Set<String> names = <String>{
+      for (final QueryRow row in indexes) row.read<String>('name'),
+    };
+    expect(names, contains(AppDatabase.notesListIndex));
+    expect(names, contains(AppDatabase.noteTagsTagIndex));
+    expect(names, contains(AppDatabase.recentSearchesIndex));
   });
 }
 
@@ -358,29 +476,23 @@ END''');
     }
 
     const int created = 1797499800; // 2026-12-17 09:30 UTC
-    sqlite.execute(
-      '''
+    sqlite.execute('''
 INSERT INTO notes (id, title, body, pinned, created_at, updated_at, deleted_at)
 VALUES
   ('note_migrated', 'Migrated note', 'kanji body', 0, $created, $created, NULL),
   ('note_pinned', 'Pinned kanji', 'still live', 1, $created, $created, NULL),
   ('note_deleted', 'Deleted later', 'gone', 0, $created, $created, $created);
-''',
-    );
-    sqlite.execute(
-      '''
+''');
+    sqlite.execute('''
 INSERT INTO tags (id, name, normalized_name, created_at, updated_at, deleted_at)
 VALUES ('tag_study', 'Study', 'study', $created, $created, NULL);
-''',
-    );
-    sqlite.execute(
-      '''
+''');
+    sqlite.execute('''
 INSERT INTO note_tags (note_id, tag_id, created_at, updated_at, deleted_at)
 VALUES
   ('note_migrated', 'tag_study', $created, $created, NULL),
   ('note_pinned', 'tag_study', $created, $created, NULL);
-''',
-    );
+''');
     sqlite.execute(
       "INSERT INTO app_meta (key, value) VALUES ('seeded.v1', 'true');",
     );
@@ -493,6 +605,26 @@ VALUES
       "INSERT INTO app_meta (key, value) VALUES ('seeded.v1', 'true');",
     );
     sqlite.execute('PRAGMA user_version = 2');
+  } finally {
+    sqlite.close();
+  }
+}
+
+/// Schema 3 as shipped on 24 December 2026: schema 2 plus `note_drafts`.
+void _writeV3Database(File file) {
+  _writeV2Database(file);
+  final Database sqlite = sqlite3.open(file.path);
+  try {
+    sqlite.execute('PRAGMA foreign_keys = ON');
+    sqlite.execute('''
+CREATE TABLE "note_drafts" ("draft_key" TEXT NOT NULL, "title" TEXT NOT NULL DEFAULT '', "body" TEXT NOT NULL DEFAULT '', "tag_names" TEXT NOT NULL DEFAULT '[]', "pinned" INTEGER NOT NULL DEFAULT 0 CHECK ("pinned" IN (0, 1)), "base_revision" INTEGER NULL, "updated_at" INTEGER NOT NULL, PRIMARY KEY ("draft_key"));
+''');
+    const int later = 1797845400; // 2026-12-21 09:30 UTC
+    sqlite.execute('''
+INSERT INTO note_drafts (draft_key, title, body, tag_names, pinned, base_revision, updated_at)
+VALUES ('note_edited', 'Draft from v3', 'still writing', '["Study"]', 0, 3, $later);
+''');
+    sqlite.execute('PRAGMA user_version = 3');
   } finally {
     sqlite.close();
   }

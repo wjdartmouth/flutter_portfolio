@@ -9,6 +9,7 @@ import '../domain/editor_draft.dart';
 import '../domain/note.dart';
 import '../domain/note_draft.dart';
 import '../domain/note_sort.dart';
+import '../domain/recent_search.dart';
 import '../domain/search_hit.dart';
 
 /// Sort chosen on the note list. Loaded from disk and kept while other tabs
@@ -146,6 +147,16 @@ final searchResultsProvider = StreamProvider<List<SearchHit>>((Ref ref) {
       .watchSearch(query.text, tagId: query.tagId);
 });
 
+/// Recent searches stored in SQLite, most recent first.
+final recentSearchesProvider = StreamProvider<List<RecentSearch>>((Ref ref) {
+  return ref.watch(journalRepositoryProvider).watchRecentSearches();
+});
+
+/// SQLite schema version shown under Settings → Storage.
+final schemaVersionProvider = Provider<int>((Ref ref) {
+  return ref.watch(journalRepositoryProvider).schemaVersion;
+});
+
 final journalStatsProvider = StreamProvider<JournalStats>((Ref ref) {
   return ref.watch(journalRepositoryProvider).watchStats();
 });
@@ -187,4 +198,14 @@ class JournalActions {
   Future<void> saveDraft(EditorDraft draft) => _repository.saveDraft(draft);
 
   Future<void> clearDraft(String key) => _repository.clearDraft(key);
+
+  Future<void> recordRecentSearch(String query) =>
+      _repository.recordRecentSearch(query);
+
+  Future<void> deleteRecentSearch(String normalizedQuery) =>
+      _repository.deleteRecentSearch(normalizedQuery);
+
+  Future<void> clearRecentSearches() => _repository.clearRecentSearches();
+
+  Future<int> rebuildSearchIndex() => _repository.rebuildSearchIndex();
 }

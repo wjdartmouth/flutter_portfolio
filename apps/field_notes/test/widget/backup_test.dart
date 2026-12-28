@@ -68,7 +68,7 @@ void main() {
       await journal.backupStore.read(name),
     ) as Map<String, Object?>;
     expect(json['format'], 'fieldnotes-backup');
-    expect(json['schema_version'], 3);
+    expect(json['schema_version'], 4);
     expect(json['notes'], hasLength(3));
 
     await closeFieldNotes(tester, journal);

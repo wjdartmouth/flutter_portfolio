@@ -6,6 +6,7 @@ import '../domain/journal_backup.dart';
 import '../domain/note.dart';
 import '../domain/note_draft.dart';
 import '../domain/note_sort.dart';
+import '../domain/recent_search.dart';
 import '../domain/search_hit.dart';
 import '../domain/search_query.dart';
 import '../domain/validation.dart';
@@ -74,13 +75,10 @@ SELECT n.* FROM notes n
   @override
   Stream<List<Note>> watchDeletedNotes() {
     return _db
-        .customSelect(
-          '''
+        .customSelect('''
 SELECT n.* FROM notes n
  WHERE n.deleted_at IS NOT NULL
- ORDER BY n.deleted_at DESC, n.updated_at DESC''',
-          readsFrom: _allTables,
-        )
+ ORDER BY n.deleted_at DESC, n.updated_at DESC''', readsFrom: _allTables)
         .watch()
         .asyncMap(_withTags);
   }
@@ -202,13 +200,14 @@ SELECT n.* FROM notes n
     if (row == null) {
       return;
     }
-    await (_db.update(_db.notes)..where(($NotesTable n) => n.id.equals(id)))
-        .write(
-          NotesCompanion(
-            deletedAt: const Value<DateTime?>(null),
-            revision: Value<int>(row.revision + 1),
-          ),
-        );
+    await (_db.update(
+      _db.notes,
+    )..where(($NotesTable n) => n.id.equals(id))).write(
+      NotesCompanion(
+        deletedAt: const Value<DateTime?>(null),
+        revision: Value<int>(row.revision + 1),
+      ),
+    );
   }
 
   @override
@@ -268,15 +267,16 @@ SELECT n.* FROM notes n
     NotesCompanion Function(NoteRow row, DateTime now) write,
   ) async {
     final NoteRow? row =
-        await (_db.select(_db.notes)..where(
-              ($NotesTable n) => n.id.equals(id) & n.deletedAt.isNull(),
-            ))
+        await (_db.select(
+              _db.notes,
+            )..where(($NotesTable n) => n.id.equals(id) & n.deletedAt.isNull()))
             .getSingleOrNull();
     if (row == null) {
       return;
     }
-    await (_db.update(_db.notes)..where(($NotesTable n) => n.id.equals(id)))
-        .write(write(row, _clock()));
+    await (_db.update(
+      _db.notes,
+    )..where(($NotesTable n) => n.id.equals(id))).write(write(row, _clock()));
   }
 
   // --------------------------------------------------------------- search
@@ -337,6 +337,106 @@ SELECT n.*,
     }
     return parseHighlights(marked.replaceAll('\n', ' '));
   }
+
+  @override
+  Stream<List<RecentSearch>> watchRecentSearches({int limit = 8}) {
+    final int cap = limit < 1 ? 1 : limit;
+    return (_db.select(_db.recentSearches)
+          ..orderBy(<OrderClauseGenerator<$RecentSearchesTable>>[
+            ($RecentSearchesTable r) => OrderingTerm.desc(r.searchedAt),
+            ($RecentSearchesTable r) => OrderingTerm.desc(r.normalizedQuery),
+          ])
+          ..limit(cap))
+        .watch()
+        .map(
+          (List<RecentSearchRow> rows) => <RecentSearch>[
+            for (final RecentSearchRow row in rows)
+              RecentSearch(
+                normalizedQuery: row.normalizedQuery,
+                queryText: row.queryText,
+                searchedAt: row.searchedAt,
+              ),
+          ],
+        );
+  }
+
+  @override
+  Future<void> recordRecentSearch(String query) async {
+    final String text = RecentSearch.normalize(query);
+    if (text.isEmpty) {
+      return;
+    }
+    final String key = RecentSearch.key(text);
+    final DateTime now = _clock();
+    await _db.transaction(() async {
+      await _db
+          .into(_db.recentSearches)
+          .insertOnConflictUpdate(
+            RecentSearchesCompanion.insert(
+              normalizedQuery: key,
+              queryText: text,
+              searchedAt: now,
+            ),
+          );
+      final List<RecentSearchRow> extras =
+          await (_db.select(_db.recentSearches)
+                ..orderBy(<OrderClauseGenerator<$RecentSearchesTable>>[
+                  ($RecentSearchesTable r) => OrderingTerm.desc(r.searchedAt),
+                  ($RecentSearchesTable r) =>
+                      OrderingTerm.desc(r.normalizedQuery),
+                ])
+                ..limit(1000, offset: RecentSearch.maxStored))
+              .get();
+      if (extras.isEmpty) {
+        return;
+      }
+      await (_db.delete(_db.recentSearches)..where(
+            ($RecentSearchesTable r) => r.normalizedQuery.isIn(<String>[
+              for (final RecentSearchRow row in extras) row.normalizedQuery,
+            ]),
+          ))
+          .go();
+    });
+  }
+
+  @override
+  Future<void> deleteRecentSearch(String normalizedQuery) async {
+    final String key = RecentSearch.key(normalizedQuery);
+    if (key.isEmpty) {
+      return;
+    }
+    await (_db.delete(
+      _db.recentSearches,
+    )..where(($RecentSearchesTable r) => r.normalizedQuery.equals(key))).go();
+  }
+
+  @override
+  Future<void> clearRecentSearches() async {
+    await _db.delete(_db.recentSearches).go();
+  }
+
+  @override
+  Future<int> rebuildSearchIndex() {
+    return _db.transaction(() async {
+      await _rebuildSearchIndex();
+      // customStatement does not mark Drift tables dirty, so search streams
+      // would otherwise keep showing results from before the rebuild.
+      _db.markTablesUpdated(<TableInfo<Table, Object?>>{
+        _db.notes,
+        _db.tags,
+        _db.noteTags,
+      });
+      final QueryRow row = await _db
+          .customSelect(
+            'SELECT count(*) AS c FROM notes WHERE deleted_at IS NULL',
+          )
+          .getSingle();
+      return row.read<int>('c');
+    });
+  }
+
+  @override
+  int get schemaVersion => _db.schemaVersion;
 
   // ----------------------------------------------------------------- tags
 
@@ -488,27 +588,27 @@ SELECT t.id, t.name, t.revision,
   Future<JournalBackup> exportBackup({DateTime? createdAt}) {
     // One transaction, so notes, tags, and links come from the same moment.
     return _db.transaction(() async {
-      final List<NoteRow> notes = await (_db.select(
-        _db.notes,
-      )..orderBy(<OrderClauseGenerator<$NotesTable>>[
-            ($NotesTable n) => OrderingTerm.asc(n.createdAt),
-            ($NotesTable n) => OrderingTerm.asc(n.id),
-          ]))
-          .get();
-      final List<TagRow> tags = await (_db.select(
-        _db.tags,
-      )..orderBy(<OrderClauseGenerator<$TagsTable>>[
-            ($TagsTable t) => OrderingTerm.asc(t.createdAt),
-            ($TagsTable t) => OrderingTerm.asc(t.id),
-          ]))
-          .get();
-      final List<NoteTagRow> links = await (_db.select(
-        _db.noteTags,
-      )..orderBy(<OrderClauseGenerator<$NoteTagsTable>>[
-            ($NoteTagsTable l) => OrderingTerm.asc(l.noteId),
-            ($NoteTagsTable l) => OrderingTerm.asc(l.tagId),
-          ]))
-          .get();
+      final List<NoteRow> notes =
+          await (_db.select(_db.notes)
+                ..orderBy(<OrderClauseGenerator<$NotesTable>>[
+                  ($NotesTable n) => OrderingTerm.asc(n.createdAt),
+                  ($NotesTable n) => OrderingTerm.asc(n.id),
+                ]))
+              .get();
+      final List<TagRow> tags =
+          await (_db.select(_db.tags)
+                ..orderBy(<OrderClauseGenerator<$TagsTable>>[
+                  ($TagsTable t) => OrderingTerm.asc(t.createdAt),
+                  ($TagsTable t) => OrderingTerm.asc(t.id),
+                ]))
+              .get();
+      final List<NoteTagRow> links =
+          await (_db.select(_db.noteTags)
+                ..orderBy(<OrderClauseGenerator<$NoteTagsTable>>[
+                  ($NoteTagsTable l) => OrderingTerm.asc(l.noteId),
+                  ($NoteTagsTable l) => OrderingTerm.asc(l.tagId),
+                ]))
+              .get();
       return JournalBackup(
         schemaVersion: _db.schemaVersion,
         createdAt: createdAt ?? _clock(),
@@ -602,8 +702,9 @@ SELECT t.id, t.name, t.revision,
           .insertOnConflictUpdate(
             AppMetaCompanion.insert(key: seededKey, value: 'true'),
           );
-      // Drafts describe notes from before the restore.
+      // Drafts and recent searches describe the journal from before the restore.
       await _db.delete(_db.noteDrafts).go();
+      await _db.delete(_db.recentSearches).go();
     });
   }
 

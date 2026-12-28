@@ -1,4 +1,5 @@
 import 'package:field_notes/features/journal/domain/note.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -186,6 +187,43 @@ void main() {
     expect(notes.first.title, 'How I take notes for a new topic');
     expect(notes[1].title, 'Soft deletes and sync');
     expect(notes[1].pinned, isTrue);
+
+    await closeFieldNotes(tester, journal);
+  });
+
+  testWidgets('copy as Markdown puts the note on the clipboard', (
+    WidgetTester tester,
+  ) async {
+    final TestJournal journal = await pumpFieldNotes(tester, seeded: true);
+    String? clipboard;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (MethodCall call) async {
+        if (call.method == 'Clipboard.setData') {
+          clipboard =
+              (call.arguments as Map<Object?, Object?>)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      );
+    });
+
+    await tester.tap(find.text('SQLite full-text search'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('copy-as-markdown')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('copy-as-markdown')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Copied as Markdown'), findsOneWidget);
+    expect(clipboard, contains('# SQLite full-text search'));
+    expect(clipboard, contains('Tags: Flutter, SQLite'));
+    expect(clipboard, contains('FTS5 keeps an inverted index of words.'));
 
     await closeFieldNotes(tester, journal);
   });
