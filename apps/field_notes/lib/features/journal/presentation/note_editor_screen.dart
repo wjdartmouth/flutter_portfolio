@@ -20,9 +20,19 @@ import 'widgets/unsaved_changes_guard.dart';
 
 /// Creates a note at `/notes/new`, or edits one at `/notes/:id`.
 class NoteEditorScreen extends ConsumerStatefulWidget {
-  const NoteEditorScreen({super.key, this.noteId, this.initialTagId});
+  const NoteEditorScreen({
+    super.key,
+    this.noteId,
+    this.initialTagId,
+    this.restoredFromHistory = false,
+  });
 
   final String? noteId;
+
+  /// Set when version history opened this editor directly after a restore
+  /// (a deep link with no editor underneath). The editor then confirms the
+  /// restore with a snackbar.
+  final bool restoredFromHistory;
 
   /// Tag to preselect on a new note, for example from a tag's note list.
   final String? initialTagId;
@@ -83,6 +93,13 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen>
   @override
   void initState() {
     super.initState();
+    if (widget.restoredFromHistory) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _showVersionRestored();
+        }
+      });
+    }
     _actions = ref.read(journalActionsProvider);
     _clock = ref.read(clockProvider);
     WidgetsBinding.instance.addObserver(this);
@@ -300,6 +317,41 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen>
         .showSnackBar(const SnackBar(content: Text('Copied as Markdown')));
   }
 
+  /// Opens version history. When a version was restored there, reloads the
+  /// note so the editor shows the restored content, and confirms it.
+  Future<void> _openVersionHistory() async {
+    final String noteId = widget.noteId!;
+    final bool? restored = await context.push<bool>('/notes/$noteId/history');
+    if (restored != true || !mounted) {
+      return;
+    }
+    try {
+      final Note? note = await ref
+          .read(journalRepositoryProvider)
+          .findNote(noteId);
+      if (note != null && mounted) {
+        _hydrated = false;
+        _hydrate(note);
+        _applying = true;
+        _tagInput.clear();
+        _applying = false;
+        _editedInSession = false;
+        setState(() {});
+      }
+    } catch (error) {
+      // The note stream still refreshes the editor if this read fails.
+    }
+    if (mounted) {
+      _showVersionRestored();
+    }
+  }
+
+  void _showVersionRestored() {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('Version restored.')));
+  }
+
   Future<void> _delete() async {
     final Note? note = _loaded;
     if (note == null) {
@@ -423,6 +475,13 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen>
                 tooltip: 'Copy as Markdown',
                 onPressed: _copyAsMarkdown,
                 icon: const Icon(Icons.content_copy_rounded),
+              ),
+            if (_isEditing)
+              IconButton(
+                key: const Key('version-history'),
+                tooltip: 'Version history',
+                onPressed: _saving ? null : _openVersionHistory,
+                icon: const Icon(Icons.history_rounded),
               ),
             IconButton(
               key: const Key('toggle-pin'),

@@ -104,7 +104,7 @@ void main() {
       final Map<String, String> ids = await buildJournal();
       final JournalBackup backup = await repo.exportBackup();
 
-      expect(backup.schemaVersion, 4);
+      expect(backup.schemaVersion, 5);
       expect(backup.formatVersion, 1);
       expect(backup.createdAt, now);
       expect(backup.notes, hasLength(3));

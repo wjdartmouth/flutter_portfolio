@@ -79,12 +79,38 @@ class BackupNoteTag {
   final DateTime? deletedAt;
 }
 
+/// One `note_versions` row in a backup: an earlier state of a note.
+@immutable
+class BackupNoteVersion {
+  const BackupNoteVersion({
+    required this.id,
+    required this.noteId,
+    required this.title,
+    required this.body,
+    required this.pinned,
+    required this.tagNames,
+    required this.noteRevision,
+    required this.savedAt,
+  });
+
+  final String id;
+  final String noteId;
+  final String title;
+  final String body;
+  final bool pinned;
+  final List<String> tagNames;
+  final int noteRevision;
+  final DateTime savedAt;
+}
+
 /// A versioned snapshot of the whole journal: every note, tag, and note–tag
 /// link, including soft-deleted tombstones, with their stable ids,
 /// timestamps, and revisions.
 ///
 /// The JSON object has `format`, `format_version`, `schema_version`,
-/// `created_at`, and the `notes`, `tags`, and `note_tags` lists. Each row keeps
+/// `created_at`, and the `notes`, `tags`, and `note_tags` lists. Backups
+/// written at schema version 5 also carry an optional `note_versions` list;
+/// older backups leave it out, and [noteVersions] is then null. Each row keeps
 /// its database columns, including `deleted_at` (null while live) and
 /// `revision`. Timestamps are UTC ISO 8601 strings.
 @immutable
@@ -95,6 +121,7 @@ class JournalBackup {
     required this.notes,
     required this.tags,
     required this.noteTags,
+    this.noteVersions,
     this.formatVersion = currentFormatVersion,
   });
 
@@ -109,6 +136,10 @@ class JournalBackup {
   final List<BackupNote> notes;
   final List<BackupTag> tags;
   final List<BackupNoteTag> noteTags;
+
+  /// Note version history, or null when the backup was written before
+  /// version history existed and does not include it.
+  final List<BackupNoteVersion>? noteVersions;
 
   /// Notes that are not in Recently Deleted.
   int get liveNoteCount =>
@@ -158,6 +189,20 @@ class JournalBackup {
             'deleted_at': l.deletedAt == null ? null : _time(l.deletedAt!),
           },
       ],
+      if (noteVersions != null)
+        'note_versions': <Object?>[
+          for (final BackupNoteVersion v in noteVersions!)
+            <String, Object?>{
+              'id': v.id,
+              'note_id': v.noteId,
+              'title': v.title,
+              'body': v.body,
+              'pinned': v.pinned,
+              'tag_names': v.tagNames,
+              'note_revision': v.noteRevision,
+              'saved_at': _time(v.savedAt),
+            },
+        ],
     });
   }
 
@@ -275,6 +320,41 @@ class JournalBackup {
       );
     }
 
+    // Optional: backups written before schema version 5 have no versions.
+    List<BackupNoteVersion>? versions;
+    if (root.containsKey('note_versions')) {
+      versions = <BackupNoteVersion>[];
+      final Set<String> versionIds = <String>{};
+      for (final _Reader row in reader.rows('note_versions')) {
+        final String id = row.text('id', nonEmpty: true);
+        if (!versionIds.add(id)) {
+          throw BackupFormatException(
+            'This backup lists the note version "$id" twice. '
+            'Nothing was changed.',
+          );
+        }
+        final String noteId = row.text('note_id', nonEmpty: true);
+        if (!noteIds.contains(noteId)) {
+          throw const BackupFormatException(
+            'This backup keeps a version of a note that is not in the '
+            'backup. Nothing was changed.',
+          );
+        }
+        versions.add(
+          BackupNoteVersion(
+            id: id,
+            noteId: noteId,
+            title: row.text('title'),
+            body: row.text('body'),
+            pinned: row.boolean('pinned'),
+            tagNames: row.texts('tag_names'),
+            noteRevision: row.integer('note_revision', min: 1),
+            savedAt: row.time('saved_at'),
+          ),
+        );
+      }
+    }
+
     return JournalBackup(
       formatVersion: version,
       schemaVersion: schemaVersion,
@@ -282,6 +362,9 @@ class JournalBackup {
       notes: List<BackupNote>.unmodifiable(notes),
       tags: List<BackupTag>.unmodifiable(tags),
       noteTags: List<BackupNoteTag>.unmodifiable(links),
+      noteVersions: versions == null
+          ? null
+          : List<BackupNoteVersion>.unmodifiable(versions),
     );
   }
 
@@ -347,6 +430,21 @@ class _Reader {
       _bad(field, 'a date and time or null');
     }
     return parsed;
+  }
+
+  List<String> texts(String field) {
+    final Object? value = _map[field];
+    if (value is! List<Object?>) {
+      _bad(field, 'a list of text');
+    }
+    final List<String> result = <String>[];
+    for (final Object? item in value) {
+      if (item is! String) {
+        _bad(field, 'a list of text');
+      }
+      result.add(item);
+    }
+    return result;
   }
 
   List<_Reader> rows(String field) {

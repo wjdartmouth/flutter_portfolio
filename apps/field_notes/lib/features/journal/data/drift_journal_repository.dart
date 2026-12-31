@@ -6,6 +6,7 @@ import '../domain/journal_backup.dart';
 import '../domain/note.dart';
 import '../domain/note_draft.dart';
 import '../domain/note_sort.dart';
+import '../domain/note_version.dart';
 import '../domain/recent_search.dart';
 import '../domain/search_hit.dart';
 import '../domain/search_query.dart';
@@ -146,6 +147,15 @@ SELECT n.* FROM notes n
       if (current == null) {
         throw StateError('Note not found.');
       }
+      if (await _contentChanges(
+        current,
+        title: draft.title.trim(),
+        body: draft.body.trim(),
+        pinned: draft.pinned,
+        tagNames: draft.tagNames,
+      )) {
+        await _snapshotNote(current, now);
+      }
       final int changed =
           await (_db.update(_db.notes)..where(
                 ($NotesTable n) => n.id.equals(id) & n.deletedAt.isNull(),
@@ -167,15 +177,31 @@ SELECT n.* FROM notes n
   }
 
   @override
+  @override
   Future<void> setPinned(String id, bool pinned) async {
-    await _mutateLiveNote(
-      id,
-      (NoteRow row, DateTime now) => NotesCompanion(
-        pinned: Value<bool>(pinned),
-        updatedAt: Value<DateTime>(now),
-        revision: Value<int>(row.revision + 1),
-      ),
-    );
+    await _db.transaction(() async {
+      final NoteRow? row =
+          await (_db.select(_db.notes)..where(
+                ($NotesTable n) => n.id.equals(id) & n.deletedAt.isNull(),
+              ))
+              .getSingleOrNull();
+      if (row == null) {
+        return;
+      }
+      final DateTime now = _clock();
+      if (row.pinned != pinned) {
+        await _snapshotNote(row, now);
+      }
+      await (_db.update(
+        _db.notes,
+      )..where(($NotesTable n) => n.id.equals(id))).write(
+        NotesCompanion(
+          pinned: Value<bool>(pinned),
+          updatedAt: Value<DateTime>(now),
+          revision: Value<int>(row.revision + 1),
+        ),
+      );
+    });
   }
 
   @override
@@ -253,6 +279,9 @@ SELECT n.* FROM notes n
     final List<String> doomed = <String>[
       for (final NoteRow row in tombstones) row.id,
     ];
+    await (_db.delete(
+      _db.noteVersions,
+    )..where(($NoteVersionsTable v) => v.noteId.isIn(doomed))).go();
     await (_db.delete(
       _db.noteTags,
     )..where(($NoteTagsTable nt) => nt.noteId.isIn(doomed))).go();
@@ -609,6 +638,14 @@ SELECT t.id, t.name, t.revision,
                   ($NoteTagsTable l) => OrderingTerm.asc(l.tagId),
                 ]))
               .get();
+      final List<NoteVersionRow> versions =
+          await (_db.select(_db.noteVersions)
+                ..orderBy(<OrderClauseGenerator<$NoteVersionsTable>>[
+                  ($NoteVersionsTable v) => OrderingTerm.asc(v.noteId),
+                  ($NoteVersionsTable v) => OrderingTerm.asc(v.savedAt),
+                  ($NoteVersionsTable v) => OrderingTerm.asc(v.rowId),
+                ]))
+              .get();
       return JournalBackup(
         schemaVersion: _db.schemaVersion,
         createdAt: createdAt ?? _clock(),
@@ -647,6 +684,19 @@ SELECT t.id, t.name, t.revision,
               deletedAt: l.deletedAt,
             ),
         ],
+        noteVersions: <BackupNoteVersion>[
+          for (final NoteVersionRow v in versions)
+            BackupNoteVersion(
+              id: v.id,
+              noteId: v.noteId,
+              title: v.title,
+              body: v.body,
+              pinned: v.pinned,
+              tagNames: NoteVersion.decodeTags(v.tagNames),
+              noteRevision: v.noteRevision,
+              savedAt: v.savedAt,
+            ),
+        ],
       );
     });
   }
@@ -654,6 +704,8 @@ SELECT t.id, t.name, t.revision,
   @override
   Future<void> restoreBackup(JournalBackup backup) async {
     await _db.transaction(() async {
+      // Versions reference notes, so they go first.
+      await _db.delete(_db.noteVersions).go();
       await _db.delete(_db.noteTags).go();
       await _db.delete(_db.notes).go();
       await _db.delete(_db.tags).go();
@@ -705,6 +757,30 @@ SELECT t.id, t.name, t.revision,
       // Drafts and recent searches describe the journal from before the restore.
       await _db.delete(_db.noteDrafts).go();
       await _db.delete(_db.recentSearches).go();
+      final List<BackupNoteVersion>? versions = backup.noteVersions;
+      if (versions != null && versions.isNotEmpty) {
+        await _db.batch((Batch batch) {
+          batch.insertAll(_db.noteVersions, <NoteVersionsCompanion>[
+            for (final BackupNoteVersion v in versions)
+              NoteVersionsCompanion.insert(
+                id: v.id,
+                noteId: v.noteId,
+                title: v.title,
+                body: Value<String>(v.body),
+                pinned: Value<bool>(v.pinned),
+                tagNames: Value<String>(NoteVersion.encodeTags(v.tagNames)),
+                noteRevision: v.noteRevision,
+                savedAt: v.savedAt,
+              ),
+          ]);
+        });
+        final Set<String> noteIds = <String>{
+          for (final BackupNoteVersion v in versions) v.noteId,
+        };
+        for (final String noteId in noteIds) {
+          await _trimVersions(noteId);
+        }
+      }
     });
   }
 
@@ -773,6 +849,184 @@ SELECT n.rowid, n.title, n.body,
     await (_db.delete(
       _db.noteDrafts,
     )..where(($NoteDraftsTable d) => d.draftKey.equals(key))).go();
+  }
+
+  // ------------------------------------------------------ version history
+
+  @override
+  Stream<List<NoteVersion>> watchNoteVersions(String noteId) {
+    return (_db.select(_db.noteVersions)
+          ..where(($NoteVersionsTable v) => v.noteId.equals(noteId))
+          ..orderBy(<OrderClauseGenerator<$NoteVersionsTable>>[
+            ($NoteVersionsTable v) => OrderingTerm.desc(v.savedAt),
+            ($NoteVersionsTable v) => OrderingTerm.desc(v.rowId),
+          ]))
+        .watch()
+        .map(
+          (List<NoteVersionRow> rows) => <NoteVersion>[
+            for (final NoteVersionRow row in rows) _readVersion(row),
+          ],
+        );
+  }
+
+  @override
+  Future<NoteVersion?> findNoteVersion(String noteId, String versionId) async {
+    final NoteVersionRow? row =
+        await (_db.select(_db.noteVersions)..where(
+              ($NoteVersionsTable v) =>
+                  v.id.equals(versionId) & v.noteId.equals(noteId),
+            ))
+            .getSingleOrNull();
+    return row == null ? null : _readVersion(row);
+  }
+
+  @override
+  Future<void> restoreNoteVersion(String noteId, String versionId) async {
+    await _db.transaction(() async {
+      final NoteRow? current =
+          await (_db.select(_db.notes)..where(
+                ($NotesTable n) => n.id.equals(noteId) & n.deletedAt.isNull(),
+              ))
+              .getSingleOrNull();
+      if (current == null) {
+        throw StateError('Note not found.');
+      }
+      final NoteVersionRow? version =
+          await (_db.select(_db.noteVersions)..where(
+                ($NoteVersionsTable v) =>
+                    v.id.equals(versionId) & v.noteId.equals(noteId),
+              ))
+              .getSingleOrNull();
+      if (version == null) {
+        throw StateError('Version not found.');
+      }
+      final DateTime now = _clock();
+      // Keep what the note holds now, so this restore can be undone.
+      await _snapshotNote(current, now);
+      await (_db.update(
+        _db.notes,
+      )..where(($NotesTable n) => n.id.equals(noteId))).write(
+        NotesCompanion(
+          title: Value<String>(version.title),
+          body: Value<String>(version.body),
+          pinned: Value<bool>(version.pinned),
+          updatedAt: Value<DateTime>(now),
+          revision: Value<int>(current.revision + 1),
+        ),
+      );
+      await _setNoteTags(noteId, NoteVersion.decodeTags(version.tagNames), now);
+    });
+  }
+
+  NoteVersion _readVersion(NoteVersionRow row) {
+    return NoteVersion(
+      id: row.id,
+      noteId: row.noteId,
+      title: row.title,
+      body: row.body,
+      pinned: row.pinned,
+      tagNames: List<String>.unmodifiable(NoteVersion.decodeTags(row.tagNames)),
+      noteRevision: row.noteRevision,
+      savedAt: row.savedAt,
+    );
+  }
+
+  /// Whether writing [title], [body], [pinned], and [tagNames] would change
+  /// the content of [current]. Text is compared as it would be stored
+  /// (trimmed), and tags by case-insensitive name, ignoring order.
+  Future<bool> _contentChanges(
+    NoteRow current, {
+    required String title,
+    required String body,
+    required bool pinned,
+    required List<String> tagNames,
+  }) async {
+    if (current.title != title ||
+        current.body != body ||
+        current.pinned != pinned) {
+      return true;
+    }
+    final Set<String> before = await _liveTagKeys(current.id);
+    final Set<String> after = <String>{
+      for (final String name in TagName.dedupe(tagNames)) TagName.key(name),
+    };
+    return before.length != after.length || !before.containsAll(after);
+  }
+
+  Future<Set<String>> _liveTagKeys(String noteId) async {
+    final List<QueryRow> rows = await _db
+        .customSelect(
+          """
+SELECT t.normalized_name
+  FROM note_tags nt
+  JOIN tags t ON t.id = nt.tag_id
+ WHERE nt.note_id = ?
+   AND nt.deleted_at IS NULL
+   AND t.deleted_at IS NULL""",
+          variables: <Variable<Object>>[Variable<String>(noteId)],
+        )
+        .get();
+    return <String>{
+      for (final QueryRow row in rows) row.read<String>('normalized_name'),
+    };
+  }
+
+  /// Saves the current content of [note] as a version, then keeps only the
+  /// newest [NoteVersion.maxPerNote] versions of that note.
+  Future<void> _snapshotNote(NoteRow note, DateTime now) async {
+    final List<QueryRow> tagRows = await _db
+        .customSelect(
+          """
+SELECT t.name
+  FROM note_tags nt
+  JOIN tags t ON t.id = nt.tag_id
+ WHERE nt.note_id = ?
+   AND nt.deleted_at IS NULL
+   AND t.deleted_at IS NULL
+ ORDER BY t.name COLLATE NOCASE ASC""",
+          variables: <Variable<Object>>[Variable<String>(note.id)],
+        )
+        .get();
+    await _db
+        .into(_db.noteVersions)
+        .insert(
+          NoteVersionsCompanion.insert(
+            id: _ids.next('version'),
+            noteId: note.id,
+            title: note.title,
+            body: Value<String>(note.body),
+            pinned: Value<bool>(note.pinned),
+            tagNames: Value<String>(
+              NoteVersion.encodeTags(<String>[
+                for (final QueryRow row in tagRows) row.read<String>('name'),
+              ]),
+            ),
+            noteRevision: note.revision,
+            savedAt: now,
+          ),
+        );
+    await _trimVersions(note.id);
+  }
+
+  Future<void> _trimVersions(String noteId) async {
+    final List<NoteVersionRow> extras =
+        await (_db.select(_db.noteVersions)
+              ..where(($NoteVersionsTable v) => v.noteId.equals(noteId))
+              ..orderBy(<OrderClauseGenerator<$NoteVersionsTable>>[
+                ($NoteVersionsTable v) => OrderingTerm.desc(v.savedAt),
+                ($NoteVersionsTable v) => OrderingTerm.desc(v.rowId),
+              ])
+              ..limit(1000, offset: NoteVersion.maxPerNote))
+            .get();
+    if (extras.isEmpty) {
+      return;
+    }
+    await (_db.delete(_db.noteVersions)..where(
+          ($NoteVersionsTable v) => v.id.isIn(<String>[
+            for (final NoteVersionRow row in extras) row.id,
+          ]),
+        ))
+        .go();
   }
 
   // ---------------------------------------------------------------- stats

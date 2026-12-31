@@ -7,6 +7,7 @@ import 'package:field_notes/features/journal/data/drift_journal_repository.dart'
 import 'package:field_notes/features/journal/domain/editor_draft.dart';
 import 'package:field_notes/features/journal/domain/note.dart';
 import 'package:field_notes/features/journal/domain/note_draft.dart';
+import 'package:field_notes/features/journal/domain/note_version.dart';
 import 'package:field_notes/features/journal/domain/search_hit.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -64,7 +65,7 @@ void main() {
   });
 
   test(
-    'migrates a real v1 database to v4 without losing notes, tags, or search',
+    'migrates a real v1 database to v5 without losing notes, tags, or search',
     () async {
       _writeV1Database(dbFile);
 
@@ -75,11 +76,11 @@ void main() {
         clock: () => DateTime.utc(2026, 12, 21, 10),
       );
 
-      expect(db.schemaVersion, 4);
+      expect(db.schemaVersion, 5);
       final QueryRow version = await db
           .customSelect('PRAGMA user_version')
           .getSingle();
-      expect(version.data.values.first, 4);
+      expect(version.data.values.first, 5);
 
       final List<Note> live = await repo.watchNotes().first;
       expect(live.map((Note n) => n.title).toSet(), <String>{
@@ -165,7 +166,7 @@ void main() {
   );
 
   test(
-    'migrates a real v2 database to v4, adding note_drafts without data loss',
+    'migrates a real v2 database to v5, adding note_drafts without data loss',
     () async {
       final Directory dir = Directory.systemTemp.createTempSync(
         'field_notes_v2_',
@@ -185,11 +186,11 @@ void main() {
         clock: () => DateTime.utc(2026, 12, 24, 10),
       );
 
-      expect(db.schemaVersion, 4);
+      expect(db.schemaVersion, 5);
       final QueryRow version = await db
           .customSelect('PRAGMA user_version')
           .getSingle();
-      expect(version.data.values.first, 4);
+      expect(version.data.values.first, 5);
 
       // Notes, including the tombstone, keep their revisions and tags.
       final List<Note> live = await repo.watchNotes().first;
@@ -272,7 +273,7 @@ void main() {
     },
   );
 
-  test('a new v4 database has the note_drafts and recent_searches tables', () async {
+  test('a new v5 database has the note_drafts, recent_searches, and note_versions tables', () async {
     final AppDatabase db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     Future<int> tableCount(String name) async {
@@ -286,6 +287,13 @@ void main() {
 
     expect(await tableCount('note_drafts'), 1);
     expect(await tableCount('recent_searches'), 1);
+    expect(await tableCount('note_versions'), 1);
+    final QueryRow versionIndex = await db
+        .customSelect(
+          "SELECT count(*) AS c FROM sqlite_master WHERE type = 'index' AND name = '${AppDatabase.noteVersionsIndex}'",
+        )
+        .getSingle();
+    expect(versionIndex.read<int>('c'), 1);
     final QueryRow index = await db
         .customSelect(
           "SELECT count(*) AS c FROM sqlite_master WHERE type = 'index' AND name = '${AppDatabase.recentSearchesIndex}'",
@@ -294,7 +302,7 @@ void main() {
     expect(index.read<int>('c'), 1);
   });
 
-  test('migrates a real v3 database to v4, adding recent_searches without data loss', () async {
+  test('migrates a real v3 database to v5, adding recent_searches without data loss', () async {
     final Directory dir = Directory.systemTemp.createTempSync(
       'field_notes_v3_',
     );
@@ -314,11 +322,11 @@ void main() {
       clock: () => now,
     );
 
-    expect(db.schemaVersion, 4);
+    expect(db.schemaVersion, 5);
     final QueryRow version = await db
         .customSelect('PRAGMA user_version')
         .getSingle();
-    expect(version.data.values.first, 4);
+    expect(version.data.values.first, 5);
 
     final List<Note> live = await repo.watchNotes().first;
     expect(live.map((Note n) => n.title).toList(), <String>[
@@ -404,6 +412,155 @@ void main() {
     expect(names, contains(AppDatabase.noteTagsTagIndex));
     expect(names, contains(AppDatabase.recentSearchesIndex));
   });
+  test(
+    'migrates a real v4 database to v5, adding note_versions without data loss',
+    () async {
+      final Directory dir = Directory.systemTemp.createTempSync(
+        'field_notes_v4_',
+      );
+      addTearDown(() {
+        if (dir.existsSync()) {
+          dir.deleteSync(recursive: true);
+        }
+      });
+      final File file = File('${dir.path}/field_notes.sqlite');
+      _writeV4Database(file);
+
+      final AppDatabase db = AppDatabase(NativeDatabase(file));
+      addTearDown(db.close);
+      DateTime now = DateTime.utc(2026, 12, 31, 10);
+      final DriftJournalRepository repo = DriftJournalRepository(
+        db,
+        clock: () => now,
+      );
+
+      expect(db.schemaVersion, 5);
+      final QueryRow version = await db
+          .customSelect('PRAGMA user_version')
+          .getSingle();
+      expect(version.data.values.first, 5);
+
+      final List<Note> live = await repo.watchNotes().first;
+      expect(live.map((Note n) => n.title).toList(), <String>[
+        'Pinned kanji',
+        'Edited twice',
+      ]);
+      final Note edited = live.last;
+      expect(edited.revision, 3);
+      expect(edited.body, 'kanji body, edited');
+      expect(edited.tags.map((Tag t) => t.name), <String>['Study']);
+      expect(live.first.pinned, isTrue);
+
+      final List<Note> deleted = await repo.watchDeletedNotes().first;
+      expect(deleted.single.title, 'Deleted later');
+      expect(deleted.single.revision, 2);
+
+      final List<TagWithCount> tags = await repo.watchTags().first;
+      expect(tags.single.tag.name, 'Study');
+      expect(tags.single.tag.revision, 2);
+      expect(tags.single.noteCount, 2);
+
+      Future<int> count(String table) async {
+        final QueryRow row = await db
+            .customSelect('SELECT count(*) AS c FROM $table')
+            .getSingle();
+        return row.read<int>('c');
+      }
+
+      expect(await count('notes'), 3);
+      expect(await count('tags'), 2);
+      expect(await count('note_tags'), 3);
+      expect(await count('note_drafts'), 1);
+      expect(await count('recent_searches'), 2);
+      final QueryRow meta = await db
+          .customSelect("SELECT value FROM app_meta WHERE key = 'seeded.v1'")
+          .getSingle();
+      expect(meta.read<String>('value'), 'true');
+
+      final EditorDraft? draft = await repo.loadDraft(edited.id);
+      expect(draft?.title, 'Draft from v3');
+      expect(draft?.tagNames, <String>['Study']);
+
+      final recent = await repo.watchRecentSearches().first;
+      expect(recent.map((search) => search.queryText), <String>[
+        'kanji practice',
+        'Kanji',
+      ]);
+
+      final List<SearchHit> hits = await repo.watchSearch('kanji').first;
+      expect(hits.map((SearchHit h) => h.note.title).toSet(), <String>{
+        'Edited twice',
+        'Pinned kanji',
+      });
+      expect(await repo.watchSearch('gone').first, isEmpty);
+      expect(await repo.watchSearch('study').first, isNotEmpty);
+
+      // The new versions table exists, is empty, and is indexed.
+      final QueryRow versionsTable = await db
+          .customSelect(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'note_versions'",
+          )
+          .getSingle();
+      expect(
+        versionsTable.read<String>('sql'),
+        contains('"note_revision" INTEGER'),
+      );
+      expect(versionsTable.read<String>('sql'), contains('"tag_names" TEXT'));
+      expect(await count('note_versions'), 0);
+      expect(await repo.watchNoteVersions(edited.id).first, isEmpty);
+
+      // Version history works on the upgraded database.
+      now = now.add(const Duration(minutes: 1));
+      await repo.updateNote(
+        edited.id,
+        const NoteDraft(
+          title: 'Edited after upgrade',
+          body: 'kanji body, edited',
+          tagNames: <String>['Study'],
+        ),
+      );
+      List<NoteVersion> history = await repo.watchNoteVersions(edited.id).first;
+      expect(history, hasLength(1));
+      expect(history.single.title, 'Edited twice');
+      expect(history.single.tagNames, <String>['Study']);
+      expect(history.single.noteRevision, 3);
+
+      now = now.add(const Duration(minutes: 1));
+      await repo.restoreNoteVersion(edited.id, history.single.id);
+      final Note restored = (await repo.findNote(edited.id))!;
+      expect(restored.title, 'Edited twice');
+      expect(restored.revision, 5);
+      history = await repo.watchNoteVersions(edited.id).first;
+      expect(history.map((NoteVersion v) => v.title), <String>[
+        'Edited after upgrade',
+        'Edited twice',
+      ]);
+      expect((await repo.watchSearch('upgrade').first), isEmpty);
+      expect(
+        (await repo.watchSearch('twice').first).map((SearchHit h) => h.note.id),
+        <String>[edited.id],
+      );
+
+      final List<QueryRow> indexes = await db
+          .customSelect(
+            "SELECT name, sql FROM sqlite_master WHERE type = 'index'",
+          )
+          .get();
+      final Map<String, String> indexSql = <String, String>{
+        for (final QueryRow row in indexes)
+          if (row.readNullable<String>('sql') != null)
+            row.read<String>('name'): row.read<String>('sql'),
+      };
+      expect(indexSql.keys, contains(AppDatabase.notesListIndex));
+      expect(indexSql.keys, contains(AppDatabase.noteTagsTagIndex));
+      expect(indexSql.keys, contains(AppDatabase.recentSearchesIndex));
+      expect(indexSql.keys, contains(AppDatabase.noteVersionsIndex));
+      expect(
+        indexSql[AppDatabase.noteVersionsIndex],
+        contains('note_id, saved_at'),
+      );
+    },
+  );
 }
 
 void _writeV1Database(File file) {
@@ -625,6 +782,31 @@ INSERT INTO note_drafts (draft_key, title, body, tag_names, pinned, base_revisio
 VALUES ('note_edited', 'Draft from v3', 'still writing', '["Study"]', 0, 3, $later);
 ''');
     sqlite.execute('PRAGMA user_version = 3');
+  } finally {
+    sqlite.close();
+  }
+}
+
+/// Schema 4 as shipped on 28 December 2026: schema 3 plus `recent_searches`.
+void _writeV4Database(File file) {
+  _writeV3Database(file);
+  final Database sqlite = sqlite3.open(file.path);
+  try {
+    sqlite.execute('PRAGMA foreign_keys = ON');
+    sqlite.execute(
+      'CREATE TABLE "recent_searches" ("normalized_query" TEXT NOT NULL, "query_text" TEXT NOT NULL, "searched_at" INTEGER NOT NULL, PRIMARY KEY ("normalized_query"));',
+    );
+    sqlite.execute(
+      'CREATE INDEX recent_searches_searched_at '
+      'ON recent_searches (searched_at)',
+    );
+    const int searched = 1798449000; // 2026-12-28 09:10 UTC
+    sqlite.execute(
+      'INSERT INTO recent_searches (normalized_query, query_text, searched_at) VALUES '
+      "('kanji', 'Kanji', $searched), "
+      "('kanji practice', 'kanji practice', ${searched + 60});",
+    );
+    sqlite.execute('PRAGMA user_version = 4');
   } finally {
     sqlite.close();
   }

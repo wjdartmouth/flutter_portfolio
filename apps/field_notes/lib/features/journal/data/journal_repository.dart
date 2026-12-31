@@ -3,6 +3,7 @@ import '../domain/journal_backup.dart';
 import '../domain/note.dart';
 import '../domain/note_draft.dart';
 import '../domain/note_sort.dart';
+import '../domain/note_version.dart';
 import '../domain/recent_search.dart';
 import '../domain/search_hit.dart';
 
@@ -39,11 +40,12 @@ abstract class JournalRepository {
 
   Future<void> restoreNote(String id);
 
-  /// Removes a soft-deleted note and its tag links. Live notes are left
+  /// Removes a soft-deleted note, its tag links, and its version history. Live notes are left
   /// untouched. The FTS5 delete trigger drops the note from the index.
   Future<void> permanentlyDeleteNote(String id);
 
-  /// Permanently removes every soft-deleted note and its tag links.
+  /// Permanently removes every soft-deleted note, its tag links, and its
+  /// version history.
   Future<void> purgeDeletedNotes();
 
   /// Full-text search over title, body, and tag names, best match first.
@@ -93,15 +95,18 @@ abstract class JournalRepository {
   // ------------------------------------------------------------- backups
 
   /// Every note, tag, and note–tag link, tombstones included, as a snapshot
-  /// stamped with [createdAt] (defaults to now).
+  /// stamped with [createdAt] (defaults to now). Note version history is
+  /// included.
   Future<JournalBackup> exportBackup({DateTime? createdAt});
 
   /// Replaces the whole journal with [backup] in one transaction: notes,
   /// tags, and links are swapped, the FTS5 index is rebuilt, the
-  /// samples-seeded flag is set, and unsaved drafts and recent searches
-  /// are cleared. Callers validate the backup with [JournalBackup.decode]
-  /// first. Existing backups stay readable; they do not include drafts or
-  /// recent searches.
+  /// samples-seeded flag is set, unsaved drafts and recent searches are
+  /// cleared, and version history is replaced by the backup's versions.
+  /// A backup without versions (written before schema version 5) clears
+  /// version history. Callers validate the backup with
+  /// [JournalBackup.decode] first. Existing backups stay readable; they do
+  /// not include drafts, recent searches, or versions.
   Future<void> restoreBackup(JournalBackup backup);
 
   // -------------------------------------------------------------- drafts
@@ -114,4 +119,22 @@ abstract class JournalRepository {
 
   /// Removes the draft stored under [key], if any.
   Future<void> clearDraft(String key);
+
+  // ------------------------------------------------------ version history
+
+  /// Earlier states of one note, newest first, at most
+  /// [NoteVersion.maxPerNote].
+  Stream<List<NoteVersion>> watchNoteVersions(String noteId);
+
+  /// One stored version of [noteId], or null when it does not exist or
+  /// belongs to another note.
+  Future<NoteVersion?> findNoteVersion(String noteId, String versionId);
+
+  /// Writes [versionId]'s title, body, pin, and tags back onto the live note
+  /// [noteId], after saving the note's current content as a new version so
+  /// the restore can itself be undone. Bumps the note revision. Tag names
+  /// that no longer exist as live tags are reused, revived, or created the
+  /// same way the editor creates tags. Throws [StateError] when the note is
+  /// missing or deleted, or the version does not belong to it.
+  Future<void> restoreNoteVersion(String noteId, String versionId);
 }

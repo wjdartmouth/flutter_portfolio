@@ -95,14 +95,14 @@ void main() {
     () async {
       await repo.createNote(const NoteDraft(title: 'Kept'));
       final JournalBackup backup = await repo.exportBackup();
-      expect(backup.schemaVersion, 4);
+      expect(backup.schemaVersion, 5);
 
       await repo.recordRecentSearch('kanji');
       expect(await queries(), <String>['kanji']);
 
       // A backup written at schema 3 is still valid JSON for restore.
       final String encoded = backup.encode().replaceFirst(
-        '"schema_version": 4',
+        '"schema_version": 5',
         '"schema_version": 3',
       );
       await repo.restoreBackup(JournalBackup.decode(encoded));

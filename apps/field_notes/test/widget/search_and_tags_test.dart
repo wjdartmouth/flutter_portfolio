@@ -376,7 +376,7 @@ void main() {
     expect(find.text('6'), findsOneWidget);
     expect(find.text('7'), findsOneWidget);
     expect(find.text('Schema version'), findsOneWidget);
-    expect(find.text('v4'), findsOneWidget);
+    expect(find.text('v5'), findsOneWidget);
 
     await tester.tap(find.text('Dark'));
     await tester.pumpAndSettle();

@@ -82,6 +82,28 @@ class NoteDrafts extends Table {
   Set<Column<Object>> get primaryKey => <Column<Object>>{draftKey};
 }
 
+/// A snapshot of a note's content from before an edit or a restore.
+///
+/// [noteRevision] is the revision the note had while it held this content.
+/// [tagNames] is a JSON array of the note's live tag names at snapshot time,
+/// stored by name so a version still reads correctly after a tag is renamed,
+/// merged, or deleted. [savedAt] is when the snapshot was taken, which is
+/// when the edit that replaced this content was saved.
+@DataClassName('NoteVersionRow')
+class NoteVersions extends Table {
+  TextColumn get id => text()();
+  TextColumn get noteId => text().references(Notes, #id)();
+  TextColumn get title => text()();
+  TextColumn get body => text().withDefault(const Constant<String>(''))();
+  BoolColumn get pinned => boolean().withDefault(const Constant<bool>(false))();
+  TextColumn get tagNames => text().withDefault(const Constant<String>('[]'))();
+  IntColumn get noteRevision => integer()();
+  DateTimeColumn get savedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => <Column<Object>>{id};
+}
+
 /// Small key/value table for flags such as "sample notes already seeded".
 class AppMeta extends Table {
   TextColumn get key => text()();
@@ -111,13 +133,22 @@ class RecentSearches extends Table {
 /// Schema history: version 2 (21 December 2026) added `revision` and list
 /// indexes; version 3 (24 December 2026) added [noteDrafts] for unsaved
 /// editor drafts; version 4 (28 December 2026) added [recentSearches] for
-/// persisted search history.
+/// persisted search history; version 5 (31 December 2026) added
+/// [noteVersions] for note version history.
 ///
 /// The FTS5 index `notes_fts` is a virtual table created in [migration]. It
 /// is kept in step with [notes], [tags], and [noteTags] by triggers, so no
 /// write path can forget to update it.
 @DriftDatabase(
-  tables: <Type>[Notes, Tags, NoteTags, AppMeta, NoteDrafts, RecentSearches],
+  tables: <Type>[
+    Notes,
+    Tags,
+    NoteTags,
+    AppMeta,
+    NoteDrafts,
+    RecentSearches,
+    NoteVersions,
+  ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
@@ -130,9 +161,10 @@ class AppDatabase extends _$AppDatabase {
   static const String notesListIndex = 'notes_deleted_at_pinned_updated_at';
   static const String noteTagsTagIndex = 'note_tags_tag_id_deleted_at';
   static const String recentSearchesIndex = 'recent_searches_searched_at';
+  static const String noteVersionsIndex = 'note_versions_note_id_saved_at';
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -141,6 +173,7 @@ class AppDatabase extends _$AppDatabase {
       await _createSearchIndex();
       await _createIndexes();
       await _createRecentSearchIndex();
+      await _createNoteVersionIndex();
     },
     onUpgrade: (Migrator m, int from, int to) async {
       if (from < 2) {
@@ -154,6 +187,10 @@ class AppDatabase extends _$AppDatabase {
       if (from < 4) {
         await m.createTable(recentSearches);
         await _createRecentSearchIndex();
+      }
+      if (from < 5) {
+        await m.createTable(noteVersions);
+        await _createNoteVersionIndex();
       }
     },
     beforeOpen: (OpeningDetails details) async {
@@ -178,6 +215,14 @@ class AppDatabase extends _$AppDatabase {
     await customStatement(
       'CREATE INDEX IF NOT EXISTS $recentSearchesIndex '
       'ON recent_searches (searched_at)',
+    );
+  }
+
+  /// Version history is listed per note, newest first.
+  Future<void> _createNoteVersionIndex() async {
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS $noteVersionsIndex '
+      'ON note_versions (note_id, saved_at)',
     );
   }
 

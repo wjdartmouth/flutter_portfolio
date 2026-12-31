@@ -9,6 +9,7 @@ import '../domain/editor_draft.dart';
 import '../domain/note.dart';
 import '../domain/note_draft.dart';
 import '../domain/note_sort.dart';
+import '../domain/note_version.dart';
 import '../domain/recent_search.dart';
 import '../domain/search_hit.dart';
 
@@ -161,6 +162,28 @@ final journalStatsProvider = StreamProvider<JournalStats>((Ref ref) {
   return ref.watch(journalRepositoryProvider).watchStats();
 });
 
+/// Earlier states of one note, newest first.
+final noteVersionsProvider = StreamProvider.family<List<NoteVersion>, String>((
+  Ref ref,
+  String noteId,
+) {
+  return ref.watch(journalRepositoryProvider).watchNoteVersions(noteId);
+});
+
+/// Identifies one version of one note.
+typedef NoteVersionRef = ({String noteId, String versionId});
+
+/// One stored version, read once. Null when it is no longer kept.
+final noteVersionProvider = FutureProvider.family<NoteVersion?, NoteVersionRef>(
+  (Ref ref, NoteVersionRef key) {
+    // Re-read when this note's history changes, for example after a restore.
+    ref.watch(noteVersionsProvider(key.noteId));
+    return ref
+        .watch(journalRepositoryProvider)
+        .findNoteVersion(key.noteId, key.versionId);
+  },
+);
+
 /// Write actions. Reads stay on the stream providers above.
 final journalActionsProvider = Provider<JournalActions>((Ref ref) {
   return JournalActions(ref.watch(journalRepositoryProvider));
@@ -208,4 +231,7 @@ class JournalActions {
   Future<void> clearRecentSearches() => _repository.clearRecentSearches();
 
   Future<int> rebuildSearchIndex() => _repository.rebuildSearchIndex();
+
+  Future<void> restoreNoteVersion(String noteId, String versionId) =>
+      _repository.restoreNoteVersion(noteId, versionId);
 }

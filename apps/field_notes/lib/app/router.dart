@@ -2,6 +2,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../features/journal/presentation/note_editor_screen.dart';
+import '../features/journal/presentation/note_history_screen.dart';
+import '../features/journal/presentation/note_version_screen.dart';
 import '../features/journal/presentation/note_list_screen.dart';
 import '../features/journal/presentation/search_screen.dart';
 import '../features/journal/presentation/tag_notes_screen.dart';
@@ -112,9 +114,41 @@ GoRouter createRouter({String initialLocation = '/'}) {
           return _page(
             context,
             state,
-            NoteEditorScreen(noteId: state.pathParameters['noteId']),
+            NoteEditorScreen(
+              noteId: state.pathParameters['noteId'],
+              restoredFromHistory: state.uri.queryParameters['restored'] == '1',
+            ),
           );
         },
+        routes: <RouteBase>[
+          GoRoute(
+            path: 'history',
+            parentNavigatorKey: rootKey,
+            pageBuilder: (BuildContext context, GoRouterState state) {
+              return _page(
+                context,
+                state,
+                NoteHistoryScreen(noteId: state.pathParameters['noteId']!),
+              );
+            },
+            routes: <RouteBase>[
+              GoRoute(
+                path: ':versionId',
+                parentNavigatorKey: rootKey,
+                pageBuilder: (BuildContext context, GoRouterState state) {
+                  return _page(
+                    context,
+                    state,
+                    NoteVersionScreen(
+                      noteId: state.pathParameters['noteId']!,
+                      versionId: state.pathParameters['versionId']!,
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ],
       ),
     ],
   );
