@@ -145,6 +145,7 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen>
     _applying = true;
     _title.text = note.title;
     _body.text = note.body;
+    _tagInput.clear();
     _pinned = note.pinned;
     _tags = <String>[for (final Tag tag in note.tags) tag.name];
     _initialTitle = note.title;
@@ -227,7 +228,7 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen>
     _scheduleDraftSave();
   }
 
-  Future<void> _save() async {
+  Future<bool> _save({bool stayInEditor = false}) async {
     final String? titleError = NoteTitle.validate(_title.text);
     final String? bodyError = NoteBody.validate(_body.text);
     final String pending = TagName.normalize(_tagInput.text);
@@ -239,13 +240,13 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen>
     });
     if (titleError != null) {
       _titleFocus.requestFocus();
-      return;
+      return false;
     }
     if (bodyError != null || tagError != null || _saving) {
       if (tagError != null) {
         _tagFocus.requestFocus();
       }
-      return;
+      return false;
     }
     setState(() => _saving = true);
     final JournalActions actions = ref.read(journalActionsProvider);
@@ -261,6 +262,20 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen>
       } else {
         await actions.createNote(draft);
       }
+      if (stayInEditor) {
+        if (!mounted) {
+          return false;
+        }
+        final Note? saved = await ref
+            .read(journalRepositoryProvider)
+            .findNote(widget.noteId!);
+        if (!mounted || saved == null) {
+          return false;
+        }
+        _resetEditor(saved);
+        await _clearDraft();
+        return true;
+      }
       await _closeDraft();
       if (mounted) {
         _guard.currentState?.allowLeave();
@@ -270,12 +285,14 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen>
           }
         });
       }
+      return true;
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Could not save the note.')),
         );
       }
+      return false;
     } finally {
       if (mounted) {
         setState(() => _saving = false);
@@ -317,9 +334,62 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen>
         .showSnackBar(const SnackBar(content: Text('Copied as Markdown')));
   }
 
+  void _resetEditor(Note note) {
+    setState(() {
+      _hydrated = false;
+      _hydrate(note);
+      _editedInSession = false;
+      _submitted = false;
+      _titleError = null;
+      _tagError = null;
+    });
+  }
+
+  /// A restore snapshots only persisted content. Resolve edits first so that
+  /// the user can recover their writing from history after a restore.
+  Future<bool> _prepareForHistory() async {
+    if (!_hasUnsavedChanges) {
+      return true;
+    }
+    final bool? save = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: const Text('Save changes before opening history?'),
+        content: const Text('Only saved changes are kept in version history.'),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Discard'),
+          ),
+          FilledButton(
+            key: const Key('save-before-history'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (save == null || !mounted) {
+      return false;
+    }
+    if (save) {
+      return _save(stayInEditor: true);
+    }
+    _resetEditor(_loaded!);
+    await _clearDraft();
+    return true;
+  }
+
   /// Opens version history. When a version was restored there, reloads the
   /// note so the editor shows the restored content, and confirms it.
   Future<void> _openVersionHistory() async {
+    if (!await _prepareForHistory() || !mounted || _hasUnsavedChanges) {
+      return;
+    }
     final String noteId = widget.noteId!;
     final bool? restored = await context.push<bool>('/notes/$noteId/history');
     if (restored != true || !mounted) {
@@ -330,13 +400,7 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen>
           .read(journalRepositoryProvider)
           .findNote(noteId);
       if (note != null && mounted) {
-        _hydrated = false;
-        _hydrate(note);
-        _applying = true;
-        _tagInput.clear();
-        _applying = false;
-        _editedInSession = false;
-        setState(() {});
+        _resetEditor(note);
       }
     } catch (error) {
       // The note stream still refreshes the editor if this read fails.
@@ -487,10 +551,12 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen>
               key: const Key('toggle-pin'),
               tooltip: _pinned ? 'Unpin note' : 'Pin note',
               isSelected: _pinned,
-              onPressed: () {
-                setState(() => _pinned = !_pinned);
-                _scheduleDraftSave();
-              },
+              onPressed: _saving
+                  ? null
+                  : () {
+                      setState(() => _pinned = !_pinned);
+                      _scheduleDraftSave();
+                    },
               icon: const Icon(Icons.push_pin_outlined),
               selectedIcon: Icon(
                 Icons.push_pin_rounded,
@@ -508,7 +574,7 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen>
               padding: const EdgeInsets.only(right: 8),
               child: TextButton(
                 key: const Key('save-note'),
-                onPressed: _saving ? null : _save,
+                onPressed: _saving ? null : () => _save(),
                 child: const Text('Save'),
               ),
             ),
@@ -518,6 +584,7 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen>
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
           children: <Widget>[
             TextField(
+              readOnly: _saving,
               key: const Key('note-title'),
               controller: _title,
               focusNode: _titleFocus,
@@ -539,6 +606,7 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen>
             ),
             const SizedBox(height: 16),
             TextField(
+              readOnly: _saving,
               key: const Key('note-body'),
               controller: _body,
               textCapitalization: TextCapitalization.sentences,
@@ -563,7 +631,7 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen>
                     InputChip(
                       key: Key('editor-tag-$tag'),
                       label: Text(tag),
-                      onDeleted: () => _removeTag(tag),
+                      onDeleted: _saving ? null : () => _removeTag(tag),
                       deleteButtonTooltipMessage: 'Remove tag $tag',
                     ),
                 ],
@@ -571,6 +639,7 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen>
               const SizedBox(height: 8),
             ],
             TextField(
+              readOnly: _saving,
               key: const Key('tag-input'),
               controller: _tagInput,
               focusNode: _tagFocus,
@@ -588,7 +657,7 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen>
                 suffixIcon: IconButton(
                   key: const Key('add-tag'),
                   tooltip: 'Add tag',
-                  onPressed: () => _addTag(_tagInput.text),
+                  onPressed: _saving ? null : () => _addTag(_tagInput.text),
                   icon: const Icon(Icons.add_rounded),
                 ),
               ),
@@ -604,7 +673,7 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen>
                       key: Key('suggest-tag-${item.tag.name}'),
                       avatar: const Icon(Icons.add_rounded, size: 16),
                       label: Text(item.tag.name),
-                      onPressed: () => _addTag(item.tag.name),
+                      onPressed: _saving ? null : () => _addTag(item.tag.name),
                     ),
                 ],
               ),
@@ -697,6 +766,10 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen>
   /// Stops keeping a draft for this editor and deletes the stored one.
   Future<void> _closeDraft() {
     _draftClosed = true;
+    return _clearDraft();
+  }
+
+  Future<void> _clearDraft() {
     _draftTimer?.cancel();
     final String key = _draftKey;
     return _enqueue(() => _actions.clearDraft(key));
