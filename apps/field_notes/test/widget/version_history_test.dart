@@ -260,6 +260,105 @@ void main() {
     await closeFieldNotes(tester, journal);
   });
 
+  testWidgets(
+    'saving before history keeps unsaved writing recoverable after restore',
+    (WidgetTester tester) async {
+      final TestJournal journal = await pumpFieldNotes(tester);
+      final String id = await _noteWithHistory(journal);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Second draft of the idea'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('note-body')), 'New writing');
+      await tester.pump(const Duration(milliseconds: 700));
+      expect((await journal.repository.loadDraft(id))?.body, 'New writing');
+
+      await tester.tap(find.byKey(const Key('version-history')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('save-before-history')));
+      await tester.pumpAndSettle();
+      expect((await journal.repository.findNote(id))?.body, 'New writing');
+      expect(await journal.repository.loadDraft(id), isNull);
+
+      await tester.tap(find.text('First draft of the idea'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('restore-version')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm-restore-version')));
+      await tester.pumpAndSettle();
+
+      expect(_titleText(tester), 'First draft of the idea');
+      expect((await versionRows(journal, id)).first.body, 'New writing');
+      // The still-open editor must keep saving drafts against the new revision.
+      await tester.enterText(
+        find.byKey(const Key('note-body')),
+        'More writing',
+      );
+      await tester.pump(const Duration(milliseconds: 700));
+      final Note restored = (await journal.repository.findNote(id))!;
+      expect(
+        (await journal.repository.loadDraft(id))?.baseRevision,
+        restored.revision,
+      );
+      await closeFieldNotes(tester, journal);
+    },
+  );
+
+  testWidgets(
+    'cancel keeps edits and discard clears the draft without saving',
+    (WidgetTester tester) async {
+      final TestJournal journal = await pumpFieldNotes(tester);
+      final String id = await _noteWithHistory(journal);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Second draft of the idea'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('note-title')), 'Unfinished');
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.tap(find.byKey(const Key('version-history')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(_titleText(tester), 'Unfinished');
+      expect((await journal.repository.loadDraft(id))?.title, 'Unfinished');
+
+      await tester.tap(find.byKey(const Key('version-history')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+      expect(find.text('Version history'), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(_titleText(tester), 'Second draft of the idea');
+      expect(await journal.repository.loadDraft(id), isNull);
+      expect(await versionTitles(journal, id), <String>[
+        'First draft of the idea',
+      ]);
+      await closeFieldNotes(tester, journal);
+    },
+  );
+
+  testWidgets('invalid edits block saving before history', (
+    WidgetTester tester,
+  ) async {
+    final TestJournal journal = await pumpFieldNotes(tester);
+    final String id = await _noteWithHistory(journal);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Second draft of the idea'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('note-title')), '');
+    await tester.tap(find.byKey(const Key('version-history')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save-before-history')));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a title.'), findsOneWidget);
+    expect(_titleText(tester), isEmpty);
+    expect(
+      (await journal.repository.findNote(id))?.title,
+      'Second draft of the idea',
+    );
+    await closeFieldNotes(tester, journal);
+  });
+
   testWidgets('cancelling the restore confirmation leaves the note unchanged', (
     WidgetTester tester,
   ) async {
